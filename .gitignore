@@ -1,4 +1,5 @@
 /MediaFlow.exe
+/MediaFlow.exe~
 /config.json
 /mediaflow.db*
 /notify_error.log
