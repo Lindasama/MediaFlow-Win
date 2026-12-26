@@ -1,0 +1,62 @@
+package tmdb
+
+import (
+	"context"
+	"fmt"
+	"html"
+	"regexp"
+	"strings"
+	"time"
+)
+
+const aniQuery = `query MediaFlow($search:String,$id:Int){
+ Page(page:1,perPage:25){ media(type:ANIME,search:$search,id:$id){
+ id format title{native romaji english} synonyms startDate{year month day}
+ episodes genres description(asHtml:false) coverImage{extraLarge large medium} bannerImage
+ } }
+}`
+
+var htmlTag = regexp.MustCompile(`<[^>]+>`)
+
+func (c *Client) aniItems(ctx context.Context, kind, query string, id int) ([]anime, error) {
+	vars := map[string]any{}
+	if id > 0 {
+		vars["id"] = id
+	} else {
+		vars["search"] = query
+	}
+	body := map[string]any{"query": aniQuery, "variables": vars}
+	var payload struct {
+		Data struct {
+			Page struct {
+				Media []struct {
+					ID, Episodes                     int
+					Format, Description, BannerImage string
+					Title                            struct{ Native, Romaji, English string }
+					Synonyms, Genres                 []string
+					CoverImage                       struct{ ExtraLarge, Large, Medium string }
+					StartDate                        struct{ Year, Month, Day int }
+				}
+			}
+		}
+	}
+	if err := c.animeJSON(ctx, "anilist", c.anilist, body, &payload); err != nil {
+		return nil, err
+	}
+	var results []anime
+	for _, s := range payload.Data.Page.Media {
+		title := first(s.Title.Native, s.Title.Romaji, s.Title.English)
+		if s.ID <= 0 || title == "" || id > 0 && s.ID != id || (s.Format == "MOVIE") != (kind == "movie") {
+			continue
+		}
+		d := s.StartDate
+		desc := html.UnescapeString(htmlTag.ReplaceAllString(strings.ReplaceAll(s.Description, "<br>", "\n"), ""))
+		m := Metadata{Provider: "anilist", MediaType: kind, ID: s.ID, Title: title, OriginalTitle: s.Title.Native, Overview: desc, Genres: s.Genres, Year: d.Year, PosterURL: artURL("anilist", first(s.CoverImage.ExtraLarge, s.CoverImage.Large, s.CoverImage.Medium)), FanartURL: artURL("anilist", s.BannerImage)}
+		date := fmt.Sprintf("%04d-%02d-%02d", d.Year, d.Month, d.Day)
+		if _, err := time.Parse(time.DateOnly, date); err == nil {
+			m.Premiere = date
+		}
+		results = append(results, anime{Metadata: m, format: s.Format, aliases: append(s.Synonyms, s.Title.Romaji, s.Title.English), count: s.Episodes})
+	}
+	return results, nil
+}

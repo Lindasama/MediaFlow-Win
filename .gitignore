@@ -1,0 +1,6 @@
+/MediaFlow.exe
+/config.json
+/mediaflow.db*
+/notify_error.log
+/mediaflow_error.log
+/.ui-build/

@@ -1,0 +1,312 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#101317">
+<title>MediaFlow · 媒体整理控制台</title>
+<link rel="stylesheet" href="/tailwind.css">
+<link rel="stylesheet" href="/style.css">
+<script defer src="/vue.js"></script><script defer src="/app.js"></script>
+</head>
+<body>
+<div id="app" v-cloak>
+<aside>
+ <a href="#queue" class="brand flex items-center gap-3"><svg width="34" height="36" viewBox="0 0 36 36" fill="none"><path d="M2 6Q2 2 6 4L28 16Q32 18 28 20L6 32Q2 34 2 30L2 23L12 18L2 13Z" fill="#4de4cb"/><path d="M12 6Q12 2 16 4L34 15Q37 18 34 21L16 32Q12 34 12 30V25L24 18L12 11Z" fill="#19a79e"/><path d="M2 13V6Q2 2 6 4L28 16L21 20Z" fill="#76f4dc"/></svg>MediaFlow</a>
+ <div class="eyebrow">工作空间</div>
+ <nav><a v-for="n in nav" :href="'#'+n.key" :class="{selected:view===n.key}" :aria-current="view===n.key?'page':null"><ico :name="n.icon"></ico>{{n.name}}<small v-if="n.key==='review'&&stats.review">{{stats.review}}</small></a></nav>
+ <div class="asidefoot">
+  <div class="services"><div class="eyebrow">服务配置</div>
+   <div v-for="s in services" class="service flex items-center"><ico :name="s.icon"></ico>{{s.name}}<span :class="{ok:s.on}"><b></b>{{s.on?'已配置':'未配置'}}</span></div>
+  </div>
+  <div class="host flex items-center gap-3"><div class="device"><ico name="desktop"></ico></div><div>服务地址<div class="muted mono">{{host}}</div></div></div>
+ </div>
+</aside>
+<main>
+ <header class="flex items-center justify-between gap-3">
+  <div class="flex items-center gap-4"><h1>{{current.name}}</h1>
+  <span class="live" :class="{bad:offline}"><b></b>{{offline?'连接中断':'服务在线'}}</span></div>
+  <div class="flex gap-3 actions" v-if="view==='queue'">
+   <button @click="toggle" :disabled="busy"><ico :name="data.paused?'play':'pause'"></ico>{{data.paused?'恢复队列':'暂停队列'}}</button>
+   <button class="primary" @click="scan" :disabled="busy"><ico name="scan"></ico>{{scanning?'扫描中…':'扫描预览'}}</button>
+  </div>
+  <button v-else-if="view==='settings'" class="primary" :disabled="busy||!cfg" @click="save"><ico name="save"></ico>保存设置</button>
+  <button v-else @click="refresh(true)"><ico name="refresh"></ico>刷新</button>
+ </header>
+ <div v-if="offline" class="notice danger">无法连接本地服务，正在重试…</div>
+ <template v-if="view==='queue'">
+  <section class="stats grid gap-4 md:grid-cols-3">
+   <article v-for="s in cards" :class="['panel','stat',s.theme]" @click="go(s.tab)" tabindex="0" @keydown.enter="go(s.tab)">
+    <div class="flex items-center gap-2"><ico :name="s.icon"></ico>{{s.label}}</div>
+    <div class="metric">{{s.value}}<span>{{s.unit}}</span></div>
+    <svg class="art" viewBox="0 0 118 96" fill="none" stroke="currentColor" stroke-linejoin="round" stroke-width="1.5">
+     <g v-if="s.theme==='mint'">
+      <path d="M14 58L59 35L104 58L59 83Z" fill="currentColor" fill-opacity=".06" stroke-opacity=".35"/>
+      <path d="M14 48L58 25L104 48V60L59 84L14 60Z" fill="#162e2e"/><path d="M14 48L59 72L104 48M59 72V84M20 56L33 63"/>
+      <path d="M59 10V53M45 39L59 53L73 39" stroke-width="3"/>
+     </g>
+     <g v-else-if="s.theme==='gold'">
+      <path d="M21 32L60 12L94 30V68L56 87L21 69Z" fill="#392e20" opacity=".4"/><path d="M21 32L56 50L94 30M56 50V87" opacity=".6"/>
+      <path d="M28 25L66 6L100 24V61L62 80L28 62Z" fill="#30291f"/><path d="M28 25L62 43L100 24M62 43V80M47 15L81 33V45"/>
+      <path d="M44 44V55M44 61V63" stroke-width="3" stroke-linecap="round"/>
+     </g>
+     <g v-else>
+      <g v-for="y in [0,-16,-32]" :transform="'translate(0 '+y+')'">
+       <path d="M19 59L58 39L98 59V69L58 89L19 69Z" fill="#24233b"/>
+       <path d="M19 59L58 79L98 59M58 79V89M26 67L36 72"/>
+       <path d="M19 59L58 39L98 59L58 79Z" fill="currentColor" fill-opacity=".1"/>
+      </g>
+     </g>
+    </svg>
+   </article>
+  </section>
+  <section class="panel transfer">
+   <div class="panelTitle flex items-center justify-between">
+    <h2><ico name="pulse"></ico>实时传输<span class="count">{{live.length}} / 2</span></h2>
+    <div class="speed flex items-center gap-2"><ico name="speed"></ico><strong>{{speed}}</strong> MB/s</div>
+   </div>
+   <div class="idle" v-if="!live.length">
+    <svg class="flow" viewBox="0 0 460 124" fill="none" stroke-linejoin="round" aria-hidden="true">
+     <defs>
+      <linearGradient id="front" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#235957"/><stop offset="1" stop-color="#12292c"/></linearGradient>
+      <linearGradient id="edge"><stop stop-color="#2d7e77"/><stop offset="1" stop-color="#63f5d3"/></linearGradient>
+      <linearGradient id="top" x2="1" y2="1"><stop stop-color="#335857"/><stop offset="1" stop-color="#1c3037"/></linearGradient>
+      <filter id="shine"><feGaussianBlur stdDeviation="6"/></filter>
+     </defs>
+     <g stroke="#345453" stroke-width="1" opacity=".65">
+      <path d="M21 84L81 53L148 86L86 118Z M312 86L375 54L439 86L373 119Z"/>
+      <path d="M32 85L83 59L135 85L84 111Z M324 86L375 60L427 86L375 112Z" fill="#183131"/>
+     </g>
+     <g stroke="url(#edge)" stroke-width="1.4">
+      <path d="M43 79V31L59 22L83 33L88 43L122 60V82L89 100Z" fill="#18383b"/>
+      <path d="M43 31L68 43L74 53L104 68M68 43L83 33"/>
+      <path d="M53 50L65 36L110 57L102 80Z" fill="#284c51"/>
+      <path d="M58 60L75 43L119 65L106 89Z" fill="#356362"/>
+      <path d="M43 79L61 53L117 80L99 106L43 79Z" fill="url(#front)" transform="translate(0 -4)"/>
+      <path d="M99 102L125 87L130 58L117 76Z" fill="#163333"/>
+      <path d="M65 64L81 72M62 69L72 74" stroke-linecap="round"/>
+     </g>
+     <g stroke="#4adbc2">
+      <path d="M142 69H319 M148 55H183L194 45H266L278 55H312 M148 83H183L194 93H266L278 83H312" stroke-dasharray="3 6" opacity=".6"/>
+      <path d="M198 69H260" stroke-width="6" opacity=".5" filter="url(#shine)"/>
+      <g fill="#172f32" stroke-width="2.6" stroke-linecap="round"><path v-for="n in 3" :d="'M'+(200+n*13)+' 62l7 7-7 7'" :opacity="n/3"/></g>
+      <circle cx="181" cy="69" r="2" fill="#63f5d3"/><circle cx="282" cy="69" r="2" fill="#63f5d3"/>
+     </g>
+     <g stroke="#56938c" stroke-width="1.4">
+      <path d="M336 36L375 16L415 36V83L375 104L336 84Z" fill="#192d31"/>
+      <path d="M336 36L375 16L415 36L375 56Z" fill="url(#top)"/>
+      <path d="M375 56L415 36V83L375 104Z" fill="url(#front)"/>
+      <g v-for="n in [0,13,26]" :transform="'translate(0 '+n+')'">
+       <path d="M381 60L409 46V54L381 68Z" fill="#102429"/>
+       <path d="M385 62L395 57"/><circle cx="404" cy="53" r="1.7" fill="#74ffe0" stroke="none"/>
+      </g>
+      <path d="M343 52L367 64M343 59L367 71M343 66L367 78M343 73L367 85" stroke-opacity=".6"/>
+     </g>
+    </svg>
+    <h3>{{data.paused?'队列已暂停':'暂无传输任务'}}</h3>
+    <p v-if="!data.configured">配置整理目标和刮削来源后即可自动整理 <a href="#settings">前往设置 <ico name="arrow"></ico></a></p>
+    <p v-else>{{data.paused?'恢复队列后继续处理等待中的任务':data.qb_mode==='webui_auto'?'正在监控 qBittorrent 已完成任务':data.qb_mode==='webui_preview'?'点击扫描预览，检查 qBittorrent 已完成任务':'等待 qBittorrent 通知或下一次目录扫描'}}</p>
+   </div>
+   <div v-for="p in live" class="running">
+    <div class="flex items-center justify-between gap-4"><strong class="truncate">{{base(p.Target)||'准备传输'}}</strong><span>{{p.Percent.toFixed(1)}}%</span></div>
+    <progress :value="p.Percent" max="100"></progress>
+    <div class="flex flex-wrap gap-4 muted"><span>{{bytes(p.Bytes)}} / {{bytes(p.Total)}}</span><span>{{p.MBps.toFixed(2)}} MB/s</span><span>已用 {{duration(p.Elapsed)}}</span><span>预计剩余 {{duration(p.Remaining)}}</span></div>
+   </div>
+  </section>
+ </template>
+
+ <section v-if="view==='queue'&&data.qb_mode?.startsWith('webui')&&data.qb_poll" class="panel syncStatus">
+  <strong>qBittorrent · {{data.qb_mode==='webui_auto'?'每 '+data.scan_minutes+' 分钟自动获取':'仅手动预览'}}</strong>
+  <span v-if="data.qb_poll.running">正在查询下载器…</span>
+  <span v-else-if="data.qb_poll.error" class="errorText">{{data.qb_poll.error}}</span>
+  <span v-else-if="!data.qb_poll.time.startsWith('0001')">{{date(data.qb_poll.time)}} · 已完成 {{data.qb_poll.total}} 个种子 · 符合条件 {{data.qb_poll.eligible}} 个 · 可读视频 {{data.qb_poll.videos}} 个</span>
+  <details v-if="data.qb_poll.failed"><summary>{{data.qb_poll.failed}} 个种子无法读取</summary><div class="path" v-for="warning in data.qb_poll.warnings">{{warning}}</div></details>
+ </section>
+ <section v-if="view!=='settings'" :class="['panel','records',{'review':view==='review'}]">
+  <div class="tools flex items-center gap-4 flex-wrap">
+   <h2>{{tableTitle}}<span class="count">{{total}}</span></h2>
+   <div class="filters flex" v-if="view!=='review'">
+    <button v-for="f in filters" :class="{picked:status===f[0]}" @click="filter(f[0])">{{f[1]}}</button>
+   </div>
+   <div class="search flex items-center gap-2"><ico name="search"></ico><input aria-label="搜索文件" placeholder="搜索文件名" v-model="keyword" @input="debounce"></div>
+   <template v-if="view==='review'">
+    <button class="removeTask" @click="dismiss(chosen)" :disabled="busy||!chosen.length">删除所选</button>
+    <button @click="recognize" :disabled="busy||!chosen.length"><ico name="refresh"></ico>重新识别</button>
+    <button class="primary" @click="openBind" :disabled="busy||!chosen.length"><ico name="link"></ico>匹配条目 ({{chosen.length}})</button>
+   </template>
+  </div>
+  <p v-if="view==='review'" class="hint">选择同一部剧的文件可批量匹配，集号按勾选顺序递增。</p>
+  <div class="tablewrap">
+   <table>
+    <thead><tr>
+     <th v-if="view==='review'" class="check"><input aria-label="选择当页" type="checkbox" :checked="all" @change="selectPage"></th>
+     <th>{{view==='history'?'源文件路径':'文件名称'}}</th>
+     <th v-if="view==='history'">媒体库目标路径</th>
+     <th v-if="view==='review'">待确认原因</th>
+     <th v-if="view==='queue'">文件大小</th>
+     <th>状态</th><th>更新时间</th><th class="right">{{view==='review'?'顺序 / 操作':'操作'}}</th>
+    </tr></thead>
+    <tbody>
+     <tr v-for="r in rows" :key="r.id" :class="{chosen:chosen.includes(r.id)}">
+      <td class="check" v-if="view==='review'"><input type="checkbox" :aria-label="'选择 '+base(r.source_path)" v-model="chosen" :value="r.id"></td>
+      <td><div class="flex gap-3 items-center">
+       <div class="fileIcon"><ico name="film"></ico><img v-if="view==='history'&&r.status==='COMPLETED'" loading="lazy" :src="'/api/records/'+r.id+'/poster'" alt="" @error="$event.target.hidden=true"></div>
+       <div class="min-w-0"><div class="filename" :title="r.source_path">{{view==='history'?r.source_path:base(r.source_path)}}</div>
+       <div class="sub" v-if="view==='review'||view==='history'">{{view==='review'?r.source_path:(r.title||'未匹配')+' · '+bytes(r.file_size)}}</div>
+       <div v-if="r.metadata_id" class="sub">{{providers[r.provider]}} #{{r.metadata_id}}</div>
+       <div v-if="r.error_msg&&view!=='review'" class="errorText">{{r.error_msg}}</div></div>
+      </div></td>
+      <td v-if="view==='history'" class="path">{{r.target_path||'—'}}</td>
+      <td v-if="view==='review'" class="path muted">{{r.error_msg||'需要手动绑定'}}</td>
+      <td v-if="view==='queue'" class="mono">{{bytes(r.file_size)}}</td>
+      <td><span :class="['tag',r.status]">{{label(r)}}</span><div class="sub" v-if="retryAt(r)">{{retryAt(r)}} 重试</div></td>
+      <td class="muted mono">{{date(r.updated_at)}}</td>
+      <td class="right">
+       <template v-if="view==='review'">{{chosen.includes(r.id)?chosen.indexOf(r.id)+1:'—'}}　<button class="link removeTask" :disabled="busy" @click="dismiss([r.id])">删除任务</button></template>
+       <button v-else-if="r.status==='FAILED'" class="link" @click="retry(r)" :disabled="busy">重试</button>
+       <button v-else-if="r.status==='COMPLETED'" class="link" :disabled="!r.can_undo||busy" @click="undo=r" :title="r.can_undo?'回滚此记录':'缺少入库清单，无法安全回滚'"><ico name="undo"></ico>回滚</button>
+       <a v-else-if="r.status==='MANUAL_REVIEW'" href="#review">去确认</a>
+       <span v-else class="muted">—</span>
+      </td>
+     </tr>
+    </tbody>
+   </table>
+  </div>
+  <div class="empty" v-if="!rows.length"><ico :name="keyword?'search':view==='review'?'check':'inbox'"></ico>{{keyword||status?'没有符合条件的记录':view==='queue'?'队列为空':view==='review'?'没有待确认的文件':'暂无整理记录'}}</div>
+  <div class="pager flex items-center justify-end gap-3" v-if="total>20"><button @click="changePage(-1)" :disabled="page<=1">上一页</button>{{page}} / {{Math.ceil(total/20)}}<button @click="changePage(1)" :disabled="page*20>=total">下一页</button></div>
+ </section>
+
+ <template v-if="view==='settings'&&cfg">
+  <p v-if="stats.active" class="hint">保存设置将重载服务，未完成的传输会重新排队。建议等待当前任务完成后再保存。</p>
+  <div class="settingTabs flex flex-wrap gap-2"><button v-for="(g,i) in groups" :class="{picked:group===i}" @click="group=i">{{g.name}}</button></div>
+  <section class="panel settings">
+   <h2><ico :name="groups[group].icon"></ico>{{groups[group].name}}</h2>
+   <div class="fields grid md:grid-cols-2 gap-6">
+    <label v-for="f in fields" :class="{'md:col-span-2':f[3]}" :key="f[0]">{{f[1]}}
+     <select v-if="f[2]==='target'" v-model="cfg.target_type"><option value="nas">NAS 共享目录</option><option value="local">本地磁盘</option></select>
+     <select v-else-if="f[2]==='layout'" v-model="cfg.library_layout"><option value="categorized">Anime / AMovies / Movies / Episodes</option><option value="merged">Anime / Movies（含动画电影）/ Episodes</option><option value="legacy">兼容旧版 · 电影 / 剧集</option></select>
+     <select v-else-if="f[2]==='discovery'" v-model="cfg.qb_mode"><option value="directory">本机通知与目录扫描</option><option value="webui_preview">WebUI · 手动预览后入队</option><option value="webui_auto">WebUI · 自动获取已完成任务</option></select>
+     <select v-else-if="f[2]==='provider'" :value="cfg.metadata_provider" @change="chooseProvider($event.target.value)"><option v-for="(name,key) in providers" :value="key">{{name}}</option></select>
+     <select v-else-if="f[2]==='fallback'" v-model="fallbackChoice"><option v-for="choice in fallbackOptions" :value="choice.value">{{choice.text}}</option></select>
+     <select v-else-if="f[2]==='memory'" v-model="cfg.series_memory"><option :value="true">开启记忆</option><option :value="false">暂停学习与复用</option></select>
+     <select v-else-if="f[2]==='switch'" v-model="cfg[f[0]]" :disabled="f[0]==='lan_enabled'&&!lan.local"><option :value="true">开启</option><option :value="false">关闭</option></select>
+     <textarea v-else-if="f[2]==='area'" v-model="cfg[f[0]]" :placeholder="f[4]" rows="4" spellcheck="false"></textarea>
+     <input v-else v-model="cfg[f[0]]" :type="f[2]||'text'" :placeholder="f[4]" autocomplete="off">
+     <span v-if="f[5]">{{f[5]}}</span>
+    </label>
+   </div>
+  </section>
+  <section v-if="group===0&&cfg.lan_enabled" class="panel command">
+   <h2>管理员登录</h2>
+   <p>用户名为 admin。密码至少 8 个字符，最多 72 字节。{{lan.enabled?'留空保留原密码。':''}}保存设置后需要重新登录。</p>
+   <div class="fields grid md:grid-cols-2 gap-6">
+    <label>{{lan.enabled?'新密码':'管理员密码'}}<input v-model="newPassword" type="password" autocomplete="new-password"></label>
+    <label>确认密码<input v-model="repeatPassword" type="password" autocomplete="new-password"></label>
+   </div>
+   <p v-if="lan.local&&lan.enabled&&!lan.urls?.length">未找到局域网 IPv4 地址，请检查网络连接。</p>
+   <p v-for="url in lan.urls" :key="url"><a :href="url" target="_blank" rel="noreferrer">{{url}}</a></p>
+  </section>
+  <section v-if="group===2" class="panel command">
+   <div class="flex items-center justify-between gap-3">
+    <h2><ico name="history"></ico>系列记忆</h2>
+    <button @click="loadSeries" :disabled="busy">{{seriesOpen?'刷新':'查看记忆'}}</button>
+   </div>
+   <p v-if="!seriesOpen">查看已记住的来源和季集号。忘记某条记忆后，后续文件将重新搜索。</p>
+   <template v-else>
+    <input v-model.trim="seriesQuery" type="search" placeholder="搜索片名、目录或条目 ID" aria-label="搜索系列记忆">
+    <p v-if="!visibleSeries.length">{{series.length?'没有匹配的系列':'暂无系列记忆'}}</p>
+    <div class="seriesList">
+     <div v-for="m in visibleSeries" :key="m.key" class="seriesRow flex items-center justify-between gap-3">
+      <div class="min-w-0">
+       <strong>{{m.name}} · S{{m.source_season}} {{m.special}} → {{m.title}}</strong>
+       <div class="sub">{{providers[m.provider]}} #{{m.metadata_id}} · 第 {{m.season}} 季 · 集号偏移 {{m.offset>0?'+':''}}{{m.offset}} · {{m.confirmed?'人工确认':'自动匹配'}}</div>
+       <div class="sub path">{{m.directory}}</div>
+      </div>
+      <button class="link" :disabled="busy" @click="forgetSeries(m)">忘记</button>
+     </div>
+    </div>
+   </template>
+  </section>
+  <section v-if="cfg.qb_mode?.startsWith('webui')" class="panel command">
+   <h2>跨电脑自动整理</h2>
+   <p>保存设置后，到「传输监控 → 扫描预览」核对文件和预计分类。WebUI 模式无需外部程序，不会递归扫描整个下载目录。请确保部署电脑有读取下载文件的权限。</p>
+  </section>
+  <section v-else class="panel command">
+   <h2><ico name="terminal"></ico>qBittorrent 接入命令</h2>
+   <p class="muted">同机部署时，将命令粘贴到 qBittorrent 的「下载完成时运行外部程序」中。命令包含私密令牌，请勿分享。分开部署时，可在下载源目录填写共享路径，使用定时扫描。</p>
+   <textarea v-if="command" ref="cmd" readonly :value="command" rows="3"></textarea>
+   <div class="flex gap-3"><button @click="generate"><ico name="terminal"></ico>生成命令</button><button v-if="command" @click="copy" class="primary"><ico name="copy"></ico>复制命令</button></div>
+  </section>
+  <section class="panel command">
+   <h2><ico name="desktop"></ico>服务管理</h2>
+   <p>当前服务 {{host}}。重启会重新加载调度器和控制台。关闭后需在部署电脑上重新运行 MediaFlow.exe。</p>
+   <div class="flex flex-wrap gap-3">
+    <button v-if="lan.enabled" :disabled="busy" @click="logout">退出登录</button>
+    <button :disabled="busy" @click="service('restart')"><ico name="refresh"></ico>重启服务</button>
+    <button class="removeTask" :disabled="busy" @click="service('shutdown')">关闭服务</button>
+   </div>
+  </section>
+ </template>
+</main>
+<div v-if="serviceState" class="overlay" role="status">
+ <section class="panel dialog">
+  <h2>{{serviceState==='shutdown'?'已发送关闭请求':serviceState==='timeout'?'暂时无法重新连接':'正在重启 MediaFlow'}}</h2>
+  <p>{{serviceState==='shutdown'?'服务退出后可关闭此页面。需要使用时，在部署电脑上重新运行 MediaFlow.exe。':serviceState==='timeout'?'请检查部署电脑上的服务状态。':'任务队列正在重新加载，页面将在连接恢复后自动刷新。'}}</p>
+  <button v-if="serviceState!=='restart'" @click="reloadPage">重新连接</button>
+ </section>
+</div>
+<div v-if="binding||undo||preview" class="overlay" @click.self="closeDialog">
+ <section class="panel dialog" role="dialog" aria-modal="true">
+  <button class="x" @click="closeDialog" aria-label="关闭"><ico name="x"></ico></button>
+  <template v-if="preview">
+   <h2>扫描预览 <span class="count">{{preview.items.length}} 个视频</span></h2>
+   <p>预计新增 {{preview.count}} 个，跳过 {{preview.items.length-preview.count}} 个。预览根据文件名和目录推测分类，入队后结合元数据确定最终目录。</p>
+   <p v-if="preview.qb">qBittorrent 已完成 {{preview.qb.total}} 个种子，符合筛选条件 {{preview.qb.eligible}} 个，读取失败 {{preview.qb.failed}} 个。</p>
+   <details v-if="preview.qb?.failed"><summary>查看失败原因</summary><div class="path" v-for="warning in preview.qb.warnings">{{warning}}</div></details>
+   <input v-model.trim="previewQuery" type="search" aria-label="筛选预览" placeholder="搜索目录、片名、集号或跳过原因" @input="previewLimit=60">
+   <div class="previewList">
+    <div v-for="i in previewRows.slice(0,previewLimit)" :key="i.path" class="previewItem">
+     <strong :class="i.reason?'muted':'accepted'">{{i.reason?'跳过 · '+i.reason+(i.match?' · '+i.match:''):i.match}}</strong>
+     <div v-if="i.folder&&!i.reason" class="path">预计分类 · {{i.folder}}</div>
+     <div class="path" :title="i.path">{{base(i.path)}} · {{bytes(i.size)}}</div>
+     <div class="path muted">{{i.path.slice(0,-base(i.path).length)}}</div>
+    </div>
+    <p v-if="!previewRows.length">没有符合条件的视频</p>
+    <button v-if="previewRows.length>previewLimit" @click="previewLimit+=60">显示更多</button>
+   </div>
+   <div class="flex justify-end gap-3"><button @click="closeDialog">关闭</button><button class="primary" :disabled="busy||!preview.count" @click="confirmScan">全部候选入队 ({{preview.count}})</button></div>
+  </template>
+  <template v-else-if="undo">
+   <h2>确认回滚此记录？</h2>
+   <p class="path">{{undo.target_path}}</p><p>将删除目标目录中本次生成的视频和独占配套文件，并移除记录。下载源文件和其他记录共用的文件会保留。</p>
+   <div class="flex justify-end gap-3"><button @click="closeDialog">取消</button><button class="destructive" @click="confirmUndo" :disabled="busy">确认回滚</button></div>
+  </template>
+  <template v-else>
+   <h2>匹配元数据 <span class="count">{{chosen.length}} 个文件</span></h2>
+   <form @submit.prevent="search" class="flex gap-2 flex-wrap">
+    <select v-model="provider" aria-label="刮削来源" @change="resetMatch" :disabled="busy"><option v-for="(name,key) in providers" :value="key">{{name}}</option></select>
+    <select v-model="kind" aria-label="类型" @change="resetMatch"><option value="movie" :disabled="chosen.length>1">电影</option><option value="tv">剧集</option></select>
+    <select v-model="byID" aria-label="搜索方式" @change="resetMatch"><option :value="false">关键词</option><option :value="true">条目 ID</option></select>
+    <input class="query" v-model.trim="term" :placeholder="byID?'输入数字 ID':'输入中文或原名'" required>
+    <button :disabled="busy"><ico name="search"></ico>搜索</button>
+   </form>
+   <div class="matches">
+    <p v-if="matches&&!matches.length">未找到匹配结果</p>
+    <button v-for="m in matches" :key="m.provider+'-'+m.id" :class="{picked:match?.id===m.id}" @click="match=m">
+     <img v-if="m.poster" :src="m.poster" alt="" @error="$event.target.hidden=true"><ico v-else name="film"></ico>
+     <span>{{m.title}} · {{m.date}}　#{{m.id}}<small v-if="m.via" class="accepted">{{m.via}}</small><small>{{m.original}}　{{m.overview}}</small></span>
+    </button>
+   </div>
+   <div v-if="kind==='tv'" class="grid grid-cols-3 gap-3">
+    <label>季号<input v-model.number="season" type="number" min="0"></label>
+    <label>起始集号<input v-model.number="start" type="number" min="1"></label>
+    <label>集号偏移<input v-model.number="offset" type="number"></label>
+   </div>
+   <p v-if="kind==='tv'">按选择顺序绑定至第 {{season}} 季，第 {{start+offset}} 至 {{start+offset+chosen.length-1}} 集。</p>
+   <div class="flex justify-end gap-3"><button @click="closeDialog">取消</button><button class="primary" :disabled="!match||busy" @click="bind">确认并入队</button></div>
+  </template>
+ </section>
+</div>
+<div class="toast" role="status" v-if="toast" :class="{danger:toast.error}">{{toast.text}}</div>
+</div>
+</body></html>

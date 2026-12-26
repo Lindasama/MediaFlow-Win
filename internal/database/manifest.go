@@ -1,0 +1,141 @@
+package database
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"slices"
+	"strconv"
+	"strings"
+)
+
+// Keep exact publication receipts in settings without extending the SPEC schema.
+// Shared show artwork and NFOs retain all live owners and the newest file stamp.
+type PublishedFile struct {
+	Path           string
+	Size, Modified int64
+	Owners         []int64
+}
+
+func manifestKey(id int64) string { return "files:" + strconv.FormatInt(id, 10) }
+func fileKey(path string) string  { return "published:" + strings.ToLower(path) }
+
+func setJSON(ctx context.Context, tx *sql.Tx, key string, value any) error {
+	data, err := json.Marshal(value)
+	if err != nil {
+		return err
+	}
+	_, err = tx.ExecContext(ctx, "INSERT INTO settings(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value", key, string(data))
+	return err
+}
+func getJSON(ctx context.Context, tx *sql.Tx, key string, dest any) error {
+	var data string
+	if err := tx.QueryRowContext(ctx, "SELECT value FROM settings WHERE key=?", key).Scan(&data); err != nil {
+		return err
+	}
+	return json.Unmarshal([]byte(data), dest)
+}
+func remember(ctx context.Context, tx *sql.Tx, id int64, files []PublishedFile) error {
+	if len(files) == 0 {
+		return nil
+	}
+	var paths []string
+	for i, f := range files {
+		if f.Path == "" || f.Size <= 0 {
+			return errors.New("invalid publication receipt")
+		}
+		key := fileKey(f.Path)
+		var prev PublishedFile
+		err := getJSON(ctx, tx, key, &prev)
+		if err != nil && !errors.Is(err, sql.ErrNoRows) {
+			return err
+		}
+		// Replacement of the same video invalidates the old undo action.
+		if i == 0 {
+			for _, owner := range prev.Owners {
+				if err = detach(ctx, tx, owner); err != nil {
+					return err
+				}
+			}
+			prev.Owners = nil
+		}
+		f.Owners = append(prev.Owners, id)
+		if err = setJSON(ctx, tx, key, f); err != nil {
+			return err
+		}
+		paths = append(paths, f.Path)
+	}
+	return setJSON(ctx, tx, manifestKey(id), paths)
+}
+func receipts(ctx context.Context, tx *sql.Tx, id int64) ([]PublishedFile, error) {
+	var paths []string
+	if err := getJSON(ctx, tx, manifestKey(id), &paths); err != nil {
+		return nil, err
+	}
+	var files []PublishedFile
+	for _, p := range paths {
+		var f PublishedFile
+		if err := getJSON(ctx, tx, fileKey(p), &f); err != nil {
+			return nil, err
+		}
+		if !strings.EqualFold(p, f.Path) || !slices.Contains(f.Owners, id) {
+			return nil, errors.New("文件归属已发生变化")
+		}
+		files = append(files, f)
+	}
+	return files, nil
+}
+func detach(ctx context.Context, tx *sql.Tx, id int64) error {
+	files, err := receipts(ctx, tx, id)
+	if err != nil {
+		return err
+	}
+	for _, f := range files {
+		f.Owners = slices.DeleteFunc(f.Owners, func(o int64) bool { return o == id })
+		if len(f.Owners) > 0 {
+			err = setJSON(ctx, tx, fileKey(f.Path), f)
+		} else {
+			_, err = tx.ExecContext(ctx, "DELETE FROM settings WHERE key=?", fileKey(f.Path))
+		}
+		if err != nil {
+			return err
+		}
+	}
+	_, err = tx.ExecContext(ctx, "DELETE FROM settings WHERE key=?", manifestKey(id))
+	return err
+}
+
+func (s *Store) Files(ctx context.Context, id int64) (files []PublishedFile, err error) {
+	err = s.transaction(ctx, func(tx *sql.Tx) error {
+		var e error
+		files, e = receipts(ctx, tx, id)
+		return e
+	})
+	return files, err
+}
+
+func (s *Store) Forget(ctx context.Context, id int64, target string) error {
+	return s.transaction(ctx, func(tx *sql.Tx) error {
+		if err := detach(ctx, tx, id); err != nil {
+			return err
+		}
+		// Suppress the exact fingerprint on fallback scans. An explicit webhook
+		// may discover it again, as may any new version with a different size.
+		if _, err := tx.ExecContext(ctx, `INSERT OR REPLACE INTO settings(key,value) SELECT 'undone:'||fingerprint,'1' FROM media_records WHERE id=?`, id); err != nil {
+			return err
+		}
+		result, err := tx.ExecContext(ctx, "DELETE FROM media_records WHERE id=? AND status=? AND target_path=?", id, Completed, target)
+		if err != nil {
+			return err
+		}
+		n, err := result.RowsAffected()
+		if err != nil {
+			return err
+		}
+		if n != 1 {
+			return sql.ErrNoRows
+		}
+		return nil
+	})
+}
