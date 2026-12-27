@@ -5,6 +5,26 @@ import (
 	"testing"
 )
 
+func TestSimplifiedTitle(t *testing.T) {
+	for in, want := range map[string]string{
+		"學生會也有洞！":          "学生会也有洞！",
+		"學生会也有洞！":          "学生会也有洞！",
+		"進擊的巨人 第2季":        "进击的巨人 第2季",
+		"進撃の巨人":            "進撃の巨人",
+		"學生カイ":             "學生カイ",
+		"Highspeed Etoile": "Highspeed Etoile",
+	} {
+		if got := SimplifiedTitle(in); got != want || SimplifiedTitle(got) != want {
+			t.Errorf("%q -> %q, want %q", in, got, want)
+		}
+	}
+	file := `学生会也有洞！ [tmdbid=283938]\Season 1\[ANi] 學生會也有洞！ - 11 [1080P][Baha][WEB-DL][AAC AVC][CHT].mp4`
+	f, err := ParseAnimeFilename(file, nil)
+	if err != nil || f.Title != "學生會也有洞！" || f.TMDBHint != 283938 || f.Season != 1 || f.Episode != 11 {
+		t.Fatal(f, err)
+	}
+}
+
 func TestAnimeDirectoryHints(t *testing.T) {
 	file := `[ANi] 星旅 第二季 - S02E12 [1080p].mp4`
 	for dir, id := range map[string]int{

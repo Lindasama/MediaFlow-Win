@@ -97,6 +97,10 @@ UPDATE media_records SET metadata_id=tmdb_id WHERE tmdb_id IS NOT NULL`); e != n
 	if err != nil {
 		return nil, errors.Join(err, db.Close())
 	}
+	if _, err = db.ExecContext(ctx, `CREATE INDEX IF NOT EXISTS media_season ON media_records(metadata_provider,COALESCE(metadata_id,tmdb_id),season)
+ WHERE status='COMPLETED' AND media_type='tv'`); err != nil {
+		return nil, errors.Join(err, db.Close())
+	}
 	return s, nil
 }
 

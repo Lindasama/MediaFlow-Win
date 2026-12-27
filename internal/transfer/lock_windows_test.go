@@ -13,6 +13,42 @@ import (
 	"mediaflow/internal/config"
 )
 
+func TestLockedEditionMaintenance(t *testing.T) {
+	for _, mode := range []string{"archive", "upgrade"} {
+		t.Run(mode, func(t *testing.T) {
+			x := libraryFixture(t)
+			r := x.publish(1, 1, "WEB-DL", true)
+			if mode == "archive" {
+				x.e.archive = true
+			} else {
+				x.e.upgrade = true
+				x.publish(1, 1, "BDRip", false)
+			}
+			path, err := syscall.UTF16PtrFromString(native(t, r.Target))
+			if err != nil {
+				t.Fatal(err)
+			}
+			h, err := syscall.CreateFile(path, syscall.GENERIC_READ, syscall.FILE_SHARE_READ|syscall.FILE_SHARE_WRITE, nil, syscall.OPEN_EXISTING, 0, 0)
+			if err != nil {
+				t.Fatal(err)
+			}
+			err = x.maintain(true, 1)
+			if closeErr := syscall.CloseHandle(h); closeErr != nil {
+				t.Fatal(closeErr)
+			}
+			if !errors.Is(err, syscall.Errno(32)) || x.record(r.ID).Target != r.Target {
+				t.Fatal("locked publication modified", err)
+			}
+			read(t, r.Target)
+			if err := x.maintain(true, 1); err != nil {
+				t.Fatal(err)
+			}
+			missing(t, r.Target)
+			read(t, r.Source)
+		})
+	}
+}
+
 func TestWindowsSharingViolation(t *testing.T) {
 	e, in := fixture(t, false)
 	b := planForTest(t, e, in)

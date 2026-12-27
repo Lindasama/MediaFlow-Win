@@ -151,14 +151,21 @@ type anime struct {
 }
 
 func (c *Client) animeItems(ctx context.Context, provider, kind, query string, id int) ([]anime, error) {
+	var fetch func(context.Context, string, string, int) ([]anime, error)
 	switch provider {
 	case "bangumi":
-		return c.bgmItems(ctx, kind, query, id)
+		fetch = c.bgmItems
 	case "anilist":
-		return c.aniItems(ctx, kind, query, id)
+		fetch = c.aniItems
 	default:
 		return nil, errors.New("未知元数据来源")
 	}
+	if id > 0 {
+		return fetch(ctx, kind, "", id)
+	}
+	return searchTitles(query, func(term string) ([]anime, error) {
+		return fetch(ctx, kind, term, 0)
+	}, func(item anime) int { return item.ID })
 }
 func (c *Client) SearchProvider(ctx context.Context, provider, kind, query string, byID bool) ([]Match, error) {
 	if provider == "tmdb" {

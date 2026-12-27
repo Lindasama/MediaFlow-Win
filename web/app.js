@@ -29,7 +29,9 @@ const groups=[
  {name:'目录与扫描',icon:'nas',fields:[
  ['source_paths','下载源目录','area',true,'D:\\Downloads','填写 MediaFlow 能读取的目录，每行一个。WebUI 仅接收这些目录内的文件，跨电脑可填写 NAS 共享路径。'],
  ['target_type','整理目标','target',true,'','每次只写入所选目标，已入库的文件不会随设置迁移。'],
- ['library_layout','媒体库分类','layout',true,'','动画剧集优先沿用 Anime 下的 BDrip、Serial、WEBrip。只影响新入库文件，不修改下载器或移动旧媒体。'],
+ ['library_layout','媒体库分类','layout',true,'','动画剧集优先进入 BDrip（蓝光）或 Serial（连载）。放送状态在刮削后确定，不改动下载目录。'],
+ ['auto_archive','完结自动归档','switch',true,'','开启后，非蓝光正片先放 Serial。确认本季完结且正片逐集齐全后，将已管理的 Serial 文件移至 WEBrip。含既有入库记录，特典不参与。'],
+ ['auto_upgrade_bd','蓝光自动洗版','switch',true,'','开启后会检查已有和新增入库记录。验证 BDrip 后，删除同来源、同作品、同季同集的 Serial 或 WEBrip 旧版及其独占配套文件。回滚蓝光不会恢复旧版。'],
  ['local_root','本地媒体库目录','text',true,'D:\\Media','填写本地绝对路径，与下载源目录分开。'],
  ['nas_unc_root','NAS 根目录','text',true,'\\\\192.168.1.100\\Media','请填写 UNC 共享路径，不支持映射盘符。'],
  ['scan_interval_minutes','扫描间隔（分钟）','number'],['port','Web 服务端口','number'],
@@ -79,6 +81,7 @@ const app=Vue.createApp({
    return (this.preview?.items||[]).filter(i=>!q||[i.path,i.match,i.reason,i.folder].join(' ').toLowerCase().includes(q))
   },
   fields(){return groups[this.group].fields.filter(([key])=>{
+   if(key==='auto_archive'||key==='auto_upgrade_bd')return this.cfg?.library_layout!=='legacy';
    if(key==='webhook_token')return !this.cfg?.qb_mode?.startsWith('webui');
    if(key==='qb_remote_root')return this.cfg?.qb_mode?.startsWith('webui');
    return key!==(this.cfg?.target_type==='local'?'nas_unc_root':'local_root')

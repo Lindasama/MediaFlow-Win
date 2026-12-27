@@ -26,14 +26,16 @@ type Credits struct {
 }
 
 type Episode struct {
-	ID       int      `json:"id"`
-	Number   int      `json:"episode_number"`
-	Season   int      `json:"season_number"`
-	Name     string   `json:"name"`
-	Overview string   `json:"overview"`
-	AirDate  string   `json:"air_date"`
-	Guests   []Person `json:"guest_stars"`
-	Crew     []Person `json:"crew"`
+	EpisodeType string   `json:"episode_type"`
+	Finale      string   `json:"finale_type"`
+	ID          int      `json:"id"`
+	Number      int      `json:"episode_number"`
+	Season      int      `json:"season_number"`
+	Name        string   `json:"name"`
+	Overview    string   `json:"overview"`
+	AirDate     string   `json:"air_date"`
+	Guests      []Person `json:"guest_stars"`
+	Crew        []Person `json:"crew"`
 }
 
 type Metadata struct {
@@ -44,22 +46,31 @@ type Metadata struct {
 	PosterURL, FanartURL                     string
 	Genres                                   []string
 	Animation                                bool
+	Broadcast                                Broadcast
 	Credits                                  Credits
 	Episode                                  *Episode
 }
 
 type details struct {
-	ID            int     `json:"id"`
-	Title         string  `json:"title"`
-	Name          string  `json:"name"`
-	OriginalTitle string  `json:"original_title"`
-	OriginalName  string  `json:"original_name"`
-	Release       string  `json:"release_date"`
-	FirstAir      string  `json:"first_air_date"`
-	Overview      string  `json:"overview"`
-	Poster        string  `json:"poster_path"`
-	Backdrop      string  `json:"backdrop_path"`
-	Credits       Credits `json:"credits"`
+	Status  string
+	Seasons []struct {
+		Number  int    `json:"season_number"`
+		Count   int    `json:"episode_count"`
+		AirDate string `json:"air_date"`
+	}
+	LastEpisode   *Episode `json:"last_episode_to_air"`
+	NextEpisode   *Episode `json:"next_episode_to_air"`
+	ID            int      `json:"id"`
+	Title         string   `json:"title"`
+	Name          string   `json:"name"`
+	OriginalTitle string   `json:"original_title"`
+	OriginalName  string   `json:"original_name"`
+	Release       string   `json:"release_date"`
+	FirstAir      string   `json:"first_air_date"`
+	Overview      string   `json:"overview"`
+	Poster        string   `json:"poster_path"`
+	Backdrop      string   `json:"backdrop_path"`
+	Credits       Credits  `json:"credits"`
 	Genres        []struct {
 		ID   int    `json:"id"`
 		Name string `json:"name"`
@@ -79,7 +90,7 @@ func normalized(s string) string {
 			return unicode.ToLower(r)
 		}
 		return -1
-	}, s)
+	}, parser.SimplifiedTitle(s))
 }
 
 // Title similarity is the Dice coefficient of character pairs. Exact matches
@@ -113,27 +124,14 @@ func similarity(a, b string) float64 {
 const minimumConfidence = 0.85
 
 func (c *Client) match(ctx context.Context, f parser.Filename, assist bool) (int, error) {
-	query := url.Values{"query": {f.Title}}
-	if f.Year > 0 {
-		field := "year"
-		if f.MediaType == "tv" {
-			field = "first_air_date_year"
-		}
-		query.Set(field, strconv.Itoa(f.Year))
-	}
-	var page struct {
-		Results []details `json:"results"`
-	}
-	if err := c.request(ctx, "/search/"+f.MediaType, query, &page); err != nil {
+	items, err := c.searchTMDB(ctx, f.MediaType, f.Title, f.Year)
+	if err != nil {
 		return 0, err
-	}
-	if page.Results == nil {
-		return 0, errors.New("invalid TMDB search response")
 	}
 	title := normalized(f.Title)
 	var best, second float64
 	var id int
-	for _, item := range page.Results {
+	for _, item := range items {
 		if item.ID <= 0 {
 			continue
 		}
@@ -251,16 +249,11 @@ func (c *Client) lookup(ctx context.Context, provider string, f parser.Filename,
 		}
 	}
 	if f.MediaType == "tv" {
-		var season struct {
-			Number   int       `json:"season_number"`
-			Episodes []Episode `json:"episodes"`
+		season, err := c.season(ctx, d, f.Season)
+		if err != nil {
+			return f, meta, err
 		}
-		if err = c.request(ctx, path+"/season/"+strconv.Itoa(f.Season), nil, &season); err != nil {
-			return f, meta, reviewMissing(err)
-		}
-		if season.Number != f.Season {
-			return f, meta, errors.New("TMDB season mismatch")
-		}
+		meta.Broadcast = season.Broadcast
 		for i := range season.Episodes {
 			ep := &season.Episodes[i]
 			if ep.Number == f.Episode && ep.Season == f.Season && ep.ID > 0 && strings.TrimSpace(ep.Name) != "" {

@@ -1,0 +1,168 @@
+package tmdb
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"net/url"
+	"strconv"
+	"strings"
+	"time"
+)
+
+// Count is the expected number of regular episodes for one season. Neither
+// an episode count nor the last known air date alone proves the season ended.
+type Broadcast struct {
+	Airing, Ended bool
+	Count         int
+	// A stream may release the confirmed finale before its TV air date.
+	// The library must still verify every episode, including that finale.
+	FinalePending bool
+}
+
+func (ep Episode) isFinale() bool {
+	return ep.Finale == "season" || ep.Finale == "series" || ep.EpisodeType == "finale"
+}
+
+func today() string { return time.Now().Format(time.DateOnly) }
+
+type seasonDetails struct {
+	Number    int `json:"season_number"`
+	Episodes  []Episode
+	Broadcast Broadcast `json:"-"`
+}
+
+func (c *Client) season(ctx context.Context, d details, n int) (seasonDetails, error) {
+	var s seasonDetails
+	if err := c.request(ctx, fmt.Sprintf("/tv/%d/season/%d", d.ID, n), nil, &s); err != nil {
+		return s, reviewMissing(err)
+	}
+	if s.Number != n {
+		return s, errors.New("TMDB season mismatch")
+	}
+	if n == 0 {
+		return s, nil
+	}
+	end := d.Status == "Ended" || d.LastEpisode != nil && d.LastEpisode.Season > n
+	date := today()
+	count := len(s.Episodes)
+	declared := false
+	for _, season := range d.Seasons {
+		if season.Number == n && season.Count > 0 {
+			count = season.Count
+			declared = true
+		}
+		if season.Number > n && season.AirDate != "" && season.AirDate <= date {
+			if _, err := time.Parse(time.DateOnly, season.AirDate); err == nil {
+				end = true
+			}
+		}
+	}
+	if last := d.LastEpisode; last != nil && last.Season == n && last.Number == count && last.isFinale() {
+		end = true
+	}
+	b := Broadcast{Count: count, Ended: end, Airing: !end && (d.Status == "Returning Series" || d.Status == "In Production" || d.Status == "Planned")}
+	if next := d.NextEpisode; next != nil && next.Season == n {
+		b.Airing, b.Ended = true, false
+	}
+	valid := len(s.Episodes) == count && count > 0
+	seen := map[int]bool{}
+	var final Episode
+	for _, ep := range s.Episodes {
+		if ep.Season != n || ep.ID <= 0 || ep.Number < 1 || ep.Number > count || seen[ep.Number] {
+			valid = false
+		}
+		seen[ep.Number] = true
+		if ep.Number == count {
+			final = ep
+		}
+		if ep.AirDate != "" {
+			if _, err := time.Parse(time.DateOnly, ep.AirDate); err != nil {
+				valid = false
+			} else if ep.AirDate > date {
+				b.Ended, b.Airing = false, true
+				if ep.Number != count {
+					valid = false
+				}
+			}
+		}
+	}
+	if !valid {
+		b.Ended = false
+	} else if declared && final.isFinale() && final.AirDate != "" {
+		last, next := d.LastEpisode, d.NextEpisode
+		// A generic "next episode" or a mid-season break is insufficient.
+		// Require both API responses to identify the same final episode.
+		if next != nil && next.Season == n && next.Number == count && next.ID == final.ID && next.isFinale() && next.AirDate == final.AirDate &&
+			last != nil && last.Season == n && last.Number == count-1 && last.Number > 0 {
+			b.FinalePending = true
+		} else if (next == nil || next.Season > n) && final.AirDate <= date && last != nil && last.ID == final.ID && last.Season == n && last.Number == count {
+			b.Ended, b.Airing = true, false
+		}
+	}
+	s.Broadcast = b
+	return s, nil
+}
+
+func (s subject) broadcast() Broadcast {
+	b := Broadcast{Count: s.TotalEpisodes}
+	var end string
+	for _, field := range s.Infobox {
+		value, ok := field.Value.(string)
+		if !ok {
+			continue
+		}
+		value = strings.TrimSpace(value)
+		switch strings.TrimSpace(field.Key) {
+		case "话数", "話數", "集数", "集數":
+			if n, err := strconv.Atoi(value); err == nil && n > 0 {
+				b.Count = n
+			}
+		case "放送结束", "放送結束", "播放结束", "播放結束", "放送終了":
+			end = value
+		}
+	}
+	if b.Count <= 0 {
+		b.Count = s.Eps
+	}
+	for _, layout := range []string{time.DateOnly, "2006年1月2日", "2006-1-2", "2006/1/2"} {
+		if date, err := time.Parse(layout, end); err == nil {
+			b.Ended = date.Format(time.DateOnly) <= today()
+			b.Airing = !b.Ended
+			return b
+		}
+	}
+	// Bangumi often has no end date yet on a currently airing series.
+	b.Airing = s.Platform == "TV" && s.Date != ""
+	return b
+}
+
+// SeasonBroadcast shares the scraper's bounded cache. Rechecking does not
+// require a download, artwork or even access to the original video.
+func (c *Client) SeasonBroadcast(ctx context.Context, provider string, id, n int) (Broadcast, error) {
+	if id <= 0 || n <= 0 {
+		return Broadcast{}, errors.New("invalid season")
+	}
+	if provider == "tmdb" {
+		if c.key == "" {
+			return Broadcast{}, errors.New("请配置 TMDB API Key")
+		}
+		var d details
+		if err := c.request(ctx, fmt.Sprintf("/tv/%d", id), url.Values{"append_to_response": {"credits"}}, &d); err != nil {
+			return Broadcast{}, err
+		}
+		if d.ID != id {
+			return Broadcast{}, errors.New("TMDB detail ID mismatch")
+		}
+		s, err := c.season(ctx, d, n)
+		return s.Broadcast, err
+	}
+	items, err := c.animeItems(ctx, provider, "tv", "", id)
+	if err != nil {
+		return Broadcast{}, err
+	}
+	if len(items) != 1 || items[0].ID != id {
+		return Broadcast{}, errors.New("未找到匹配的动画条目")
+	}
+	return items[0].Broadcast, nil
+}

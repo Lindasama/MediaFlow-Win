@@ -34,6 +34,8 @@ type Config struct {
 	NASRoot        string            `json:"nas_unc_root"`
 	TargetType     string            `json:"target_type"`
 	Layout         string            `json:"library_layout"`
+	AutoArchive    bool              `json:"auto_archive"`
+	AutoUpgradeBD  bool              `json:"auto_upgrade_bd"`
 	LocalRoot      string            `json:"local_root"`
 	Provider       string            `json:"metadata_provider"`
 	Fallbacks      []string          `json:"metadata_fallbacks"`

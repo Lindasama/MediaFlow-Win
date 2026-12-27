@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"path/filepath"
 	"time"
 
 	"mediaflow/internal/database"
@@ -53,6 +54,24 @@ func (e *Engine) transferRecord(ctx context.Context, db *database.Store, id int6
 	library, _, _, err := e.names(in, "")
 	if err != nil {
 		return Result{}, err
+	}
+	// An airing series may be marked finished before its final download.
+	// Without auto-archive keep this season together in Serial.
+	if m.Episode != nil && m.Episode.Season > 0 && filepath.Dir(library) == filepath.Join("Anime", "WEBrip") {
+		rows, err := db.PublishedEpisodes(ctx, database.SeasonKey{Provider: m.Provider, ID: m.ID, Season: m.Episode.Season})
+		if err != nil {
+			return Result{}, err
+		}
+		for _, r := range rows {
+			if p, ok := e.publication(r); ok && p.group == "Serial" {
+				in.keepSerial = true
+				library, _, _, err = e.names(in, "")
+				if err != nil {
+					return Result{}, err
+				}
+				break
+			}
+		}
 	}
 	release, err := acquire(ctx, "record:"+library)
 	if err != nil {

@@ -16,9 +16,10 @@ import (
 )
 
 type Engine struct {
-	root    string
-	layout  string
-	sources []string
+	archive, upgrade bool
+	root             string
+	layout           string
+	sources          []string
 }
 
 func New(cfg config.Config) (*Engine, error) {
@@ -26,7 +27,7 @@ func New(cfg config.Config) (*Engine, error) {
 	if err != nil {
 		return nil, err
 	}
-	e := &Engine{root: root, layout: cfg.Layout}
+	e := &Engine{root: root, layout: cfg.Layout, archive: cfg.AutoArchive, upgrade: cfg.AutoUpgradeBD}
 	for _, s := range cfg.SourcePaths {
 		p, err := parser.Absolute(s)
 		if err != nil {
@@ -43,6 +44,7 @@ func New(cfg config.Config) (*Engine, error) {
 func overlap(a, b string) bool { return parser.Within(a, b) || parser.Within(b, a) }
 
 type input struct {
+	keepSerial                bool
 	source, stage, resolution string
 	category                  string
 	meta                      tmdb.Metadata
@@ -71,7 +73,8 @@ func (e *Engine) names(in input, longest string) (library, video, episodeNFO str
 			animated = true
 		}
 	}
-	collection := config.Folder(e.layout, in.source, in.category, m.MediaType, animated)
+	pending := m.Episode != nil && m.Episode.Season > 0 && (e.archive || m.Broadcast.Airing || in.keepSerial)
+	collection := config.InitialFolder(e.layout, in.source, in.category, m.MediaType, animated, pending)
 	if m.ID <= 0 || m.Year <= 0 || m.Year > 9999 || strings.TrimSpace(m.Title) == "" {
 		return "", "", "", errors.New("incomplete TMDB identity")
 	}

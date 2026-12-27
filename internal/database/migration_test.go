@@ -13,7 +13,8 @@ func TestLegacyProviderMigration(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, err = db.db.ExecContext(ctx, `ALTER TABLE media_records DROP COLUMN metadata_provider;
+	_, err = db.db.ExecContext(ctx, `DROP INDEX media_season;
+ ALTER TABLE media_records DROP COLUMN metadata_provider;
  ALTER TABLE media_records DROP COLUMN metadata_id;
  INSERT INTO media_records(fingerprint,source_path,file_size,status,tmdb_id,media_type) VALUES('a','a',1,'DETECTED',42,'movie')`)
 	if e := db.Close(); e != nil {

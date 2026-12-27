@@ -62,7 +62,7 @@ func (a *App) plan(ctx context.Context) (scanPlan, error) {
 				item.Match = f.Title + " · 电影"
 			}
 			if err == nil {
-				item.Folder = config.Folder(a.cfg.Layout, src.Path, src.Category, f.MediaType, false)
+				item.Folder = config.InitialFolder(a.cfg.Layout, src.Path, src.Category, f.MediaType, false, a.cfg.AutoArchive && f.Season > 0)
 			}
 		}
 		if item.Reason == "" {
@@ -90,7 +90,7 @@ func (a *App) plan(ctx context.Context) (scanPlan, error) {
 		}
 	}
 	p.Count = len(p.files)
-	data, err := json.Marshal([]any{a.cfg.Layout, a.cfg.Destination(), a.cfg.QBMode, p.files})
+	data, err := json.Marshal([]any{a.cfg.Layout, a.cfg.AutoArchive, a.cfg.AutoUpgradeBD, a.cfg.Destination(), a.cfg.QBMode, p.files})
 	if err != nil {
 		return p, err
 	}

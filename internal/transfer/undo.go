@@ -190,7 +190,17 @@ func (e *Engine) removeBundle(ctx context.Context, r database.Record, lib string
 	for _, path := range owned {
 		err = errors.Join(err, removeOwned(path+".undo"))
 	}
-	for dir := filepath.Dir(r.Target); len(owned) > 0 && parser.Within(lib, dir); dir = filepath.Dir(dir) {
+	if len(owned) > 0 {
+		err = errors.Join(err, cleanEmpty(filepath.Dir(r.Target), lib, protected))
+	}
+	if err != nil {
+		return fmt.Errorf("记录已重置，部分 .undo 文件或空目录清理失败：%w", err)
+	}
+	return nil
+}
+
+func cleanEmpty(start, lib string, protected os.FileInfo) (err error) {
+	for dir := start; parser.Within(lib, dir); dir = filepath.Dir(dir) {
 		native, e := parser.ReadPathOutside(dir, protected)
 		if errors.Is(e, os.ErrNotExist) {
 			continue
@@ -207,10 +217,7 @@ func (e *Engine) removeBundle(ctx context.Context, r database.Record, lib string
 		}
 		err = errors.Join(err, os.Remove(native))
 	}
-	if err != nil {
-		return fmt.Errorf("记录已重置，部分 .undo 文件或空目录清理失败：%w", err)
-	}
-	return nil
+	return err
 }
 
 func (e *Engine) Poster(ctx context.Context, db *database.Store, id int64) (*os.File, error) {

@@ -16,7 +16,7 @@ func TestCategorizedPublication(t *testing.T) {
 	}{
 		{"BDrip/Title.S01E23.mkv", "", "tmdb", "categorized", "Anime/BDrip", true, false},
 		{"Serial/Title.WEBRip.mkv", "ani-rss", "tmdb", "categorized", "Anime/Serial", true, false},
-		{"WEBrip/Title.BDRip.mkv", "ani-rss", "tmdb", "categorized", "Anime/WEBrip", true, false},
+		{"WEBrip/Title.BDRip.mkv", "ani-rss", "tmdb", "categorized", "Anime/BDrip", true, false},
 		{"Title.mkv", "ani-rss", "tmdb", "categorized", "Anime/Serial", true, false},
 		{"Title.BDRip.mkv", "", "anilist", "categorized", "Anime/BDrip", true, false},
 		{"Title.WEB-DL.mkv", "", "tmdb", "categorized", "Anime/WEBrip", true, true},

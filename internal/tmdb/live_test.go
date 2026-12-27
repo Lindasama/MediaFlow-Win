@@ -13,12 +13,61 @@ import (
 	"mediaflow/internal/parser"
 )
 
+func TestLiveSeasonBroadcast(t *testing.T) {
+	if os.Getenv("MEDIAFLOW_LIVE_SEASON") != "1" {
+		t.Skip("opt-in check for a completed season")
+	}
+	dir, err := filepath.Abs("../..")
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := config.Load(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c, err := NewLookup(config.Config{Proxy: cfg.Proxy, TMDBKey: cfg.TMDBKey})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
+	defer cancel()
+	// TMDB sometimes combines multiple cours into a single season. Check
+	// DEATH NOTE there and Frieren's first season in both anime catalogues.
+	for _, tc := range []struct {
+		provider  string
+		id, count int
+	}{{"tmdb", 13916, 37}, {"bangumi", 400602, 28}, {"anilist", 154587, 28}} {
+		t.Run(tc.provider, func(t *testing.T) {
+			b, err := c.SeasonBroadcast(ctx, tc.provider, tc.id, 1)
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Logf("%s #%d S01 %+v", tc.provider, tc.id, b)
+			if !b.Ended || b.Airing || b.Count != tc.count {
+				t.Errorf("expected a finished first season of %d episodes", tc.count)
+			}
+		})
+	}
+}
+
+func TestLiveChineseScript(t *testing.T) {
+	if os.Getenv("MEDIAFLOW_LIVE_SCRIPT") != "1" {
+		t.Skip("opt-in Chinese title check")
+	}
+	checkLiveEpisode(t, "[ANi] 學生會也有洞！ - 11 [1080P][Baha][WEB-DL][AAC AVC][CHT].mp4", 283938)
+}
+
 // This check only looks up public titles and a single episode. Never touch
 // the deployment database, downloads or library.
 func TestLiveBangumiAlias(t *testing.T) {
 	if os.Getenv("MEDIAFLOW_LIVE_ALIAS") != "1" {
 		t.Skip("opt-in Bangumi to TMDB check")
 	}
+	checkLiveEpisode(t, "[ANi] 暗部共生少女 - 11 [1080P][Baha][WEB-DL][AAC AVC][CHT].mp4", 284580)
+}
+
+func checkLiveEpisode(t *testing.T, filename string, id int) {
+	t.Helper()
 	dir, err := filepath.Abs("../..")
 	if err != nil {
 		t.Fatal(err)
@@ -35,7 +84,7 @@ func TestLiveBangumiAlias(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 	defer cancel()
 	c.tempDir = t.TempDir()
-	p, err := c.Prepare(ctx, filepath.Join(source, "[ANi] 暗部共生少女 - 11 [1080P][Baha][WEB-DL][AAC AVC][CHT].mp4"), nil)
+	p, err := c.Prepare(ctx, filepath.Join(source, filename), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -46,11 +95,11 @@ func TestLiveBangumiAlias(t *testing.T) {
 	}()
 	f, m := p.Parsed, p.Metadata
 	doc := readNFO(t, p, "tvshow.nfo")
-	if doc.TMDBID != 284580 || len(p.Files()) != 4 {
+	if doc.TMDBID != id || len(p.Files()) != 4 {
 		t.Fatal("incorrect NFO or sidecars", doc.TMDBID, p.Files())
 	}
 	t.Log(p.Files())
-	if m.Provider != "tmdb" || m.ID != 284580 || m.Episode == nil || m.Episode.Number != 11 || f.Season != 1 {
+	if m.Provider != "tmdb" || m.ID != id || m.Episode == nil || m.Episode.Number != 11 || f.Season != 1 {
 		t.Fatal("wrong episode", m.ID, f)
 	}
 	t.Logf("%s #%d %s S%02dE%02d", m.Provider, m.ID, m.Title, f.Season, f.Episode)

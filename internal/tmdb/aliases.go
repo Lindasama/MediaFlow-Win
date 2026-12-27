@@ -41,7 +41,7 @@ func (c *Client) aliasSubject(ctx context.Context, f parser.Filename) (anime, er
 	if name == "" || len(f.Title) > 512 {
 		return anime{}, nil
 	}
-	items, err := c.bgmItems(ctx, f.MediaType, f.Title, 0)
+	items, err := c.animeItems(ctx, "bangumi", f.MediaType, f.Title, 0)
 	if err != nil {
 		return anime{}, err
 	}

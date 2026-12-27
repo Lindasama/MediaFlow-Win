@@ -150,11 +150,11 @@
      <tr v-for="r in rows" :key="r.id" :class="{chosen:chosen.includes(r.id)}">
       <td class="check" v-if="view==='review'"><input type="checkbox" :aria-label="'选择 '+base(r.source_path)" v-model="chosen" :value="r.id"></td>
       <td><div class="flex gap-3 items-center">
-       <div class="fileIcon"><ico name="film"></ico><img v-if="view==='history'&&r.status==='COMPLETED'" loading="lazy" :src="'/api/records/'+r.id+'/poster'" alt="" @error="$event.target.hidden=true"></div>
+       <div class="fileIcon"><ico name="film"></ico><img v-if="view==='history'&&r.status==='COMPLETED'&&r.target_path" loading="lazy" :src="'/api/records/'+r.id+'/poster'" alt="" @error="$event.target.hidden=true"></div>
        <div class="min-w-0"><div class="filename" :title="r.source_path">{{view==='history'?r.source_path:base(r.source_path)}}</div>
        <div class="sub" v-if="view==='review'||view==='history'">{{view==='review'?r.source_path:(r.title||'未匹配')+' · '+bytes(r.file_size)}}</div>
        <div v-if="r.metadata_id" class="sub">{{providers[r.provider]}} #{{r.metadata_id}}</div>
-       <div v-if="r.error_msg&&view!=='review'" class="errorText">{{r.error_msg}}</div></div>
+       <div v-if="r.error_msg&&view!=='review'" :class="r.status==='COMPLETED'?'sub':'errorText'">{{r.error_msg}}</div></div>
       </div></td>
       <td v-if="view==='history'" class="path">{{r.target_path||'—'}}</td>
       <td v-if="view==='review'" class="path muted">{{r.error_msg||'需要手动绑定'}}</td>
@@ -260,7 +260,7 @@
   <button class="x" @click="closeDialog" aria-label="关闭"><ico name="x"></ico></button>
   <template v-if="preview">
    <h2>扫描预览 <span class="count">{{preview.items.length}} 个视频</span></h2>
-   <p>预计新增 {{preview.count}} 个，跳过 {{preview.items.length-preview.count}} 个。预览根据文件名和目录推测分类，入队后结合元数据确定最终目录。</p>
+   <p>预计新增 {{preview.count}} 个，跳过 {{preview.items.length-preview.count}} 个。预览按文件名和目录估算。入队后蓝光优先，连载动画进入 Serial，开启自动归档后完结收齐才移至 WEBrip。</p>
    <p v-if="preview.qb">qBittorrent 已完成 {{preview.qb.total}} 个种子，符合筛选条件 {{preview.qb.eligible}} 个，读取失败 {{preview.qb.failed}} 个。</p>
    <details v-if="preview.qb?.failed"><summary>查看失败原因</summary><div class="path" v-for="warning in preview.qb.warnings">{{warning}}</div></details>
    <input v-model.trim="previewQuery" type="search" aria-label="筛选预览" placeholder="搜索目录、片名、集号或跳过原因" @input="previewLimit=60">

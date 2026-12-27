@@ -29,6 +29,11 @@ var (
 
 // Folder returns only fixed directory names, never a raw category from the WebUI.
 func Folder(layout, source, category, kind string, animated bool) string {
+	return InitialFolder(layout, source, category, kind, animated, false)
+}
+
+// Pending regular episodes stay together until the full season is verified.
+func InitialFolder(layout, source, category, kind string, animated, pending bool) string {
 	if layout == "" || layout == "legacy" {
 		if kind == "movie" {
 			return "电影"
@@ -72,15 +77,14 @@ func Folder(layout, source, category, kind string, animated bool) string {
 	if !animated {
 		return "Episodes"
 	}
-	if group == "" {
-		switch {
-		case discTag.MatchString(source):
-			group = "BDrip"
-		case webTag.MatchString(source):
-			group = "WEBrip"
-		default:
-			group = "Serial"
-		}
+	if discTag.MatchString(source) || category == "bdrip" {
+		group = "BDrip"
+	} else if pending && group != "BDrip" {
+		group = "Serial"
+	} else if group == "" && webTag.MatchString(source) {
+		group = "WEBrip"
+	} else if group == "" {
+		group = "Serial"
 	}
 	return filepath.Join("Anime", group)
 }

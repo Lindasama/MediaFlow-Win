@@ -83,6 +83,77 @@ func TestWriterAndStableWindow(t *testing.T) {
 	}
 }
 
+func TestArchiveRecheckWithoutNewDownloads(t *testing.T) {
+	db, cfg := fixture(t)
+	cfg.AutoArchive = true
+	cfg.Layout = "merged"
+	cfg.QBMode = "webui_preview"
+	cfg.TargetType = "local"
+	cfg.LocalRoot = t.TempDir()
+	s, err := New(cfg, db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	src := database.Source{Path: filepath.Join(cfg.SourcePaths[0], "Show.WEB-DL.mkv"), Size: 5}
+	if n, err := db.Discover(ctx, []database.Source{src}); err != nil || n != 1 {
+		t.Fatal(n, err)
+	}
+	if err = db.Transition(ctx, 1, database.Detected, database.Scraping, ""); err != nil {
+		t.Fatal(err)
+	}
+	m := database.Identity{Provider: "tmdb", MetadataID: 12, Type: "tv", Title: "Show", Season: 1, Episode: 1}
+	if err = db.SaveIdentity(ctx, 1, m); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = db.ClaimTransfer(ctx, 1, src.Path, m); err != nil {
+		t.Fatal(err)
+	}
+	if err = db.Transition(ctx, 1, database.Transferring, database.Verifying, ""); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(cfg.LocalRoot, "Anime", "Serial", "Show (2025)", "Season 01", "Show - S01E01 - Pilot.mkv")
+	native, err := parser.Native(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = os.MkdirAll(filepath.Dir(native), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err = os.WriteFile(native, []byte("video"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	info, err := os.Stat(native)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = db.CompleteTransfer(ctx, 1, path, database.PublishedFile{Path: path, Size: 5, Modified: info.ModTime().UnixNano()}); err != nil {
+		t.Fatal(err)
+	}
+	s.interval = 20 * time.Millisecond
+	var checks atomic.Int32
+	s.broadcast = func(context.Context, string, int, int) (tmdb.Broadcast, error) {
+		return tmdb.Broadcast{Count: 1, Ended: checks.Add(1) > 1}, nil
+	}
+	done := make(chan struct{})
+	go func() { defer close(done); s.maintenanceLoop(ctx) }()
+	defer func() { cancel(); <-done }()
+	for {
+		r, err := db.Record(ctx, 1)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if r.Target != path {
+			if checks.Load() < 2 || filepath.Base(filepath.Dir(filepath.Dir(filepath.Dir(r.Target)))) != "WEBrip" {
+				t.Fatal(r)
+			}
+			return
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+}
+
 func TestPeriodicScanAndDedup(t *testing.T) {
 	db, cfg := fixture(t)
 	cfg.TMDBKey = ""

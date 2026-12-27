@@ -54,7 +54,7 @@ func animeDirectory(path string, out *Filename) {
 		return
 	}
 	name := cnCount.ReplaceAllStringFunc(m[1], normalizeCount)
-	if !strings.EqualFold(stripSeason(name, out.Season), out.Title) {
+	if !strings.EqualFold(SimplifiedTitle(stripSeason(name, out.Season)), SimplifiedTitle(out.Title)) {
 		return
 	}
 	if id, err := strconv.Atoi(m[2]); err == nil {

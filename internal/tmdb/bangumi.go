@@ -9,6 +9,7 @@ import (
 )
 
 type subject struct {
+	TotalEpisodes                 int `json:"total_episodes"`
 	ID, Type, Eps                 int
 	Name, Platform, Date, Summary string
 	Chinese                       string `json:"name_cn"`
@@ -78,6 +79,7 @@ func (c *Client) bgmItems(ctx context.Context, kind, query string, id int) ([]an
 			continue
 		}
 		m := Metadata{Provider: "bangumi", ID: s.ID, Title: title, OriginalTitle: s.Name, MediaType: kind, Overview: s.Summary, PosterURL: artURL("bangumi", first(s.Images.Large, s.Images.Common, s.Images.Medium))}
+		m.Broadcast = s.broadcast()
 		if d, err := time.Parse(time.DateOnly, s.Date); err == nil {
 			m.Premiere = s.Date
 			m.Year = d.Year()

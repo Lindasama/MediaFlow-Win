@@ -27,6 +27,8 @@ type Scheduler struct {
 	interval, stable, base time.Duration
 	wake                   chan struct{}
 	emby                   *emby.Client
+	engine                 *transfer.Engine
+	broadcast              transfer.SeasonLookup
 	scrape                 func(context.Context, *database.Store, int64, *tmdb.Binding) (*tmdb.Prepared, error)
 	push                   func(context.Context, *database.Store, int64, *tmdb.Prepared, func(transfer.Progress)) (transfer.Result, error)
 	mu                     sync.Mutex
@@ -59,6 +61,10 @@ func New(cfg config.Config, db *database.Store) (*Scheduler, error) {
 	}
 	s.scrape = scraper.ScrapeRecord
 	s.push = engine.TryTransferRecord
+	if (cfg.AutoArchive || cfg.AutoUpgradeBD) && (cfg.Layout == "categorized" || cfg.Layout == "merged") {
+		s.engine = engine
+		s.broadcast = scraper.SeasonBroadcast
+	}
 	if cfg.EmbyURL != "" || cfg.EmbyKey != "" {
 		s.emby, err = emby.New(cfg)
 		if err != nil {
@@ -189,6 +195,41 @@ func (s *Scheduler) scanLoop(ctx context.Context) {
 	}
 }
 
+func (s *Scheduler) refresh(lib string) {
+	if s.emby != nil {
+		if err := s.emby.Enqueue(lib); err != nil {
+			log.Printf("Emby enqueue: %v", err)
+		}
+	}
+}
+
+func (s *Scheduler) maintain(ctx context.Context, key database.SeasonKey, lookup transfer.SeasonLookup) {
+	if s.engine == nil || s.Paused() {
+		return
+	}
+	if err := s.engine.Maintain(ctx, s.db, key, lookup, s.refresh); err != nil && ctx.Err() == nil {
+		log.Printf("动画库自动整理，稍后复查: %v", err)
+	}
+}
+
+// Also recheck completed records when the last broadcast status changes
+// after the final download. This loop never discovers or enqueues downloads.
+func (s *Scheduler) maintenanceLoop(ctx context.Context) {
+	if s.engine == nil {
+		return
+	}
+	ticker := time.NewTicker(min(s.interval, transfer.RetryDelay))
+	defer ticker.Stop()
+	for {
+		s.maintain(ctx, database.SeasonKey{}, s.broadcast)
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+		}
+	}
+}
+
 // Progress includes tasks waiting for their next retry.
 func (s *Scheduler) Progress() map[int64]transfer.Progress {
 	s.mu.Lock()
@@ -228,6 +269,8 @@ func (s *Scheduler) Run(ctx context.Context) error {
 		flushed = make(chan error, 1)
 		go func() { flushed <- s.emby.Run(refresh) }()
 	}
+	maintenanceDone := make(chan struct{})
+	go func() { defer close(maintenanceDone); s.maintenanceLoop(work) }()
 	if s.scrape != nil {
 		s.dispatch(work)
 	} else {
@@ -235,6 +278,7 @@ func (s *Scheduler) Run(ctx context.Context) error {
 	}
 	cancel()
 	<-scanDone
+	<-maintenanceDone
 	if stopRefresh != nil {
 		stopRefresh()
 		return <-flushed
