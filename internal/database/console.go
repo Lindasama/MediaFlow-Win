@@ -12,6 +12,7 @@ import (
 type Record struct {
 	ID         int64     `json:"id"`
 	Source     string    `json:"source_path"`
+	Category   string    `json:"-"`
 	Target     string    `json:"target_path"`
 	MediaType  string    `json:"media_type"`
 	TMDBID     int       `json:"tmdb_id"`
@@ -28,10 +29,10 @@ type Record struct {
 }
 
 const recordSQL = `SELECT id,source_path,COALESCE(target_path,''),COALESCE(media_type,''),COALESCE(tmdb_id,0),COALESCE(title,''),COALESCE(season,0),COALESCE(episode,0),file_size,status,COALESCE(error_msg,''),updated_at,
- metadata_provider,COALESCE(metadata_id,tmdb_id,0),EXISTS(SELECT 1 FROM settings WHERE key='files:'||media_records.id) FROM media_records `
+ metadata_provider,COALESCE(metadata_id,tmdb_id,0),EXISTS(SELECT 1 FROM published_files WHERE key='files:'||media_records.id),source_category FROM media_records `
 
 func readRecord(row interface{ Scan(...any) error }) (r Record, err error) {
-	err = row.Scan(&r.ID, &r.Source, &r.Target, &r.MediaType, &r.TMDBID, &r.Title, &r.Season, &r.Episode, &r.Size, &r.Status, &r.Error, &r.Updated, &r.Provider, &r.MetadataID, &r.Undo)
+	err = row.Scan(&r.ID, &r.Source, &r.Target, &r.MediaType, &r.TMDBID, &r.Title, &r.Season, &r.Episode, &r.Size, &r.Status, &r.Error, &r.Updated, &r.Provider, &r.MetadataID, &r.Undo, &r.Category)
 	return r, err
 }
 
@@ -86,7 +87,7 @@ func (s *Store) Records(ctx context.Context, view, filter, keyword string, page,
 		order = "CASE WHEN status='DETECTED' THEN 1 WHEN status='FAILED' THEN 2 ELSE 0 END,id"
 	}
 	if view == "review" {
-		order = "source_path COLLATE NOCASE,id"
+		order = "source_path COLLATE media_natural,id"
 	}
 	if err = s.db.QueryRowContext(ctx, "SELECT COUNT(*) FROM media_records WHERE "+where, args...).Scan(&total); err != nil {
 		return nil, 0, err
@@ -108,14 +109,37 @@ func (s *Store) Records(ctx context.Context, view, filter, keyword string, page,
 }
 
 type Binding struct {
-	IDs        []int64 `json:"ids"`
-	Type       string  `json:"media_type"`
-	TMDB       int     `json:"tmdb_id"`
-	Provider   string  `json:"provider"`
-	MetadataID int     `json:"metadata_id"`
-	Season     int     `json:"season"`
-	Start      int     `json:"start_episode"`
-	Offset     int     `json:"episode_offset"`
+	IDs          []int64           `json:"ids"`
+	Type         string            `json:"media_type"`
+	TMDB         int               `json:"tmdb_id"`
+	Provider     string            `json:"provider"`
+	MetadataID   int               `json:"metadata_id"`
+	Season       int               `json:"season"`
+	Start        int               `json:"start_episode"`
+	Offset       int               `json:"episode_offset"`
+	Episodes     []int             `json:"episodes,omitempty"`
+	Mapping      []EpisodeTarget   `json:"mapping,omitempty"`
+	Replacements map[string]string `json:"-"`
+}
+
+// Retry keeps the saved identity. A review task may resume only after
+// successful identification and before any file transaction was committed.
+func (s *Store) Retry(ctx context.Context, id int64) error {
+	result, err := s.db.ExecContext(ctx, `UPDATE media_records SET status=?,error_msg=NULL,updated_at=CURRENT_TIMESTAMP
+ WHERE id=? AND (status=? OR (status=? AND COALESCE(title,'')<>'' AND target_path IS NULL
+ AND COALESCE(metadata_id,tmdb_id,0)>0 AND NOT EXISTS(SELECT 1 FROM published_files WHERE key='files:'||media_records.id)))
+ AND NOT EXISTS(SELECT 1 FROM file_operations WHERE key='fileop:v1:'||media_records.id)`, Detected, id, Failed, ManualReview)
+	if err != nil {
+		return err
+	}
+	rows, err := result.RowsAffected()
+	if err != nil {
+		return err
+	}
+	if rows != 1 {
+		return sql.ErrNoRows
+	}
+	return nil
 }
 
 // RequeueReview re-runs recognition without discarding a binding or a
@@ -155,7 +179,11 @@ func (s *Store) Bind(ctx context.Context, b Binding) error {
 	if len(b.IDs) == 0 || len(b.IDs) > 500 {
 		return errors.New("请选择 1 至 500 个待确认文件")
 	}
-	if b.Type == "movie" {
+	if b.Mapping != nil {
+		if err = b.checkMapping(mid); err != nil {
+			return err
+		}
+	} else if b.Type == "movie" {
 		if len(b.IDs) != 1 {
 			return errors.New("电影每次只能绑定一个文件")
 		}
@@ -163,13 +191,27 @@ func (s *Store) Bind(ctx context.Context, b Binding) error {
 		return errors.New("季号或集号超出范围")
 	}
 	return s.transaction(ctx, func(tx *sql.Tx) error {
+		episodes, err := b.assignments(ctx, tx)
+		if err != nil {
+			return err
+		}
 		for i, id := range b.IDs {
 			var season, episode any
-			if b.Type == "tv" {
+			mid, tmdb := mid, tmdb
+			if b.Mapping != nil {
+				row := b.Mapping[i]
+				season, episode = *row.Season, row.Episode
+				if row.MetadataID != nil {
+					mid = *row.MetadataID
+					if p == "tmdb" {
+						tmdb = mid
+					}
+				}
+			} else if b.Type == "tv" {
 				season = b.Season
-				episode = b.Start + b.Offset + i
+				episode = episodes[i]
 			}
-			r, err := tx.ExecContext(ctx, `UPDATE media_records SET media_type=?,metadata_provider=?,metadata_id=?,tmdb_id=?,season=?,episode=?,title=NULL,status=?,error_msg=NULL,updated_at=CURRENT_TIMESTAMP WHERE id=? AND (status=? OR (status=? AND title IS NULL))`, b.Type, p, mid, tmdb, season, episode, Detected, id, ManualReview, Failed)
+			r, err := tx.ExecContext(ctx, `UPDATE media_records SET media_type=?,metadata_provider=?,metadata_id=?,tmdb_id=?,season=?,episode=?,title=NULL,status=?,error_msg=NULL,updated_at=CURRENT_TIMESTAMP WHERE id=? AND (status=? OR (status=? AND title IS NULL)) AND target_path IS NULL AND NOT EXISTS(SELECT 1 FROM all_settings WHERE key IN ('files:'||media_records.id,'fileop:v1:'||media_records.id))`, b.Type, p, mid, tmdb, season, episode, Detected, id, ManualReview, Failed)
 			if err != nil {
 				return err
 			}
@@ -179,6 +221,14 @@ func (s *Store) Bind(ctx context.Context, b Binding) error {
 			}
 			if n != 1 {
 				return fmt.Errorf("任务 %d 状态已变化，请刷新后再试", id)
+			}
+			if b.Mapping != nil {
+				_, err = tx.ExecContext(ctx, "INSERT OR REPLACE INTO settings(key,value) VALUES('mapped:v1:'||?,'1')", id)
+			} else {
+				_, err = tx.ExecContext(ctx, "DELETE FROM settings WHERE key='mapped:v1:'||?", id)
+			}
+			if err != nil {
+				return err
 			}
 		}
 		return nil

@@ -42,6 +42,11 @@ func (s *Store) Pending(ctx context.Context) (tasks []Task, err error) {
 // might have occurred after the final rename. Never replay that write blindly.
 func (s *Store) RecoverQueue(ctx context.Context) error {
 	return s.transaction(ctx, func(tx *sql.Tx) error {
+		if _, err := tx.ExecContext(ctx, `UPDATE media_records SET status=?,error_msg=?,updated_at=CURRENT_TIMESTAMP
+ WHERE status IN (?,?,?) AND EXISTS(SELECT 1 FROM file_operations WHERE key='fileop:v1:'||media_records.id)`,
+			Failed, "文件操作尚未恢复，请检查原媒体库、占用和临时文件后重启服务", Detected, Transferring, Verifying); err != nil {
+			return err
+		}
 		// Earlier Windows builds failed before saving identity if %TEMP% refused
 		// MkdirTemp. Only recover that exact legacy error, never target failures.
 		if _, err := tx.ExecContext(ctx, `UPDATE media_records SET status=?,error_msg=NULL,updated_at=CURRENT_TIMESTAMP
@@ -55,8 +60,18 @@ func (s *Store) RecoverQueue(ctx context.Context) error {
    WHERE status=?`, Failed, "Interrupted during verification. Check the media library before retrying.", Verifying); err != nil {
 			return err
 		}
-		_, err := tx.ExecContext(ctx, `UPDATE media_records SET status=?,error_msg=NULL,updated_at=CURRENT_TIMESTAMP
-   WHERE status IN (?,?)`, Detected, Scraping, Transferring)
+		if _, err := tx.ExecContext(ctx, `UPDATE media_records SET status=?,error_msg=NULL,updated_at=CURRENT_TIMESTAMP
+   WHERE status IN (?,?)`, Detected, Scraping, Transferring); err != nil {
+			return err
+		}
+		// Preserve historical fingerprints and receipts. Never automatically
+		// run two old rows for the same Windows source after upgrading.
+		_, err := tx.ExecContext(ctx, `UPDATE media_records AS pending
+ SET status=?,error_msg=?,updated_at=CURRENT_TIMESTAMP
+ WHERE status=? AND EXISTS(SELECT 1 FROM media_records AS other
+ WHERE other.file_size=pending.file_size AND other.id<>pending.id
+ AND other.fingerprint=pending.fingerprint COLLATE media_path)`,
+			ManualReview, "发现仅路径大小写不同的旧任务，请核对已有记录后保留一条", Detected)
 		return err
 	})
 }

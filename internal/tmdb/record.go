@@ -32,6 +32,9 @@ func (c *Client) seriesBinding(ctx context.Context, db *database.Store, source s
 		return bound, &entry, f.Episode, nil
 	}
 	prior, ok, err := db.SeriesMatch(ctx, entry.Key)
+	if errors.Is(err, database.ErrSeriesConflict) {
+		return nil, nil, 0, fmt.Errorf("%w: %v", ErrManualReview, err)
+	}
 	if err != nil {
 		return nil, nil, 0, err
 	}
@@ -43,6 +46,16 @@ func (c *Client) seriesBinding(ctx context.Context, db *database.Store, source s
 		return nil, nil, 0, fmt.Errorf("%w: 系列记忆中的集号偏移超出范围", ErrManualReview)
 	}
 	return &Binding{Provider: prior.Provider, ID: prior.MetadataID, MediaType: "tv", Season: prior.Season, Episode: ep}, &entry, f.Episode, nil
+}
+
+// PreparePreview follows the same binding and fallback rules as a new queue
+// item, without claiming a record or learning a series mapping.
+func (c *Client) PreparePreview(ctx context.Context, db *database.Store, source string) (*Prepared, error) {
+	bound, _, _, err := c.seriesBinding(ctx, db, source, nil)
+	if err != nil {
+		return nil, err
+	}
+	return c.Prepare(ctx, source, bound)
 }
 
 // ScrapeRecord handles one record already claimed for SCRAPING after readiness

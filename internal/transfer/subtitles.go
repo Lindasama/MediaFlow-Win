@@ -14,6 +14,34 @@ import (
 
 type subtitle struct{ source, suffix string }
 
+// A subtitle left outside the publication receipt can be picked up by a
+// player even when the new release does not contain that language.
+func checkTargetSubtitles(ctx context.Context, video string, planned map[string]bool) error {
+	dir := filepath.Dir(video)
+	native, err := parser.ReadPath(dir)
+	if err != nil {
+		return err
+	}
+	entries, err := os.ReadDir(native)
+	if err != nil {
+		return err
+	}
+	stem := strings.TrimSuffix(filepath.Base(video), filepath.Ext(video))
+	for _, entry := range entries {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		if _, ok := subtitleSuffix(stem, entry.Name()); !ok {
+			continue
+		}
+		path := filepath.Join(dir, entry.Name())
+		if !planned[strings.ToLower(path)] {
+			return fmt.Errorf("%w: 存在未随新版提供的同名字幕 %s，请核对并单独备份后重试", ErrConflict, path)
+		}
+	}
+	return nil
+}
+
 var languageTag = regexp.MustCompile(`(?i)^(?:[a-z]{2,3}(?:-[a-z]{2,8})?|forced|default|sdh|signs|简体|繁体|中文|双语|简中|繁中|简英|繁英)$`)
 
 // Only exact stems or delimited language/variant tags match. In particular

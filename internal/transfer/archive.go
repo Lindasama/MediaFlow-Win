@@ -15,58 +15,26 @@ func (e *Engine) webLibrary(p publication) string {
 	return filepath.Join(e.root, "Anime", "WEBrip", filepath.Base(p.lib))
 }
 
-// File operations stay on the same volume. Never merge directories wholesale:
-// a season can contain unmanaged subtitles or another release.
-type archiveTxn struct {
-	undo     []func() error
-	obsolete []string
-}
-
-func (t *archiveTxn) move(from, to string) error {
-	if err := absent(to); err != nil {
-		return err
-	}
-	if err := os.Rename(from, to); err != nil {
-		return err
-	}
-	t.undo = append(t.undo, func() error {
-		if err := absent(from); err != nil {
-			return err
-		}
-		return os.Rename(to, from)
-	})
-	return nil
-}
-
 // Artwork still used by other Serial seasons needs a separate copy.
-func (t *archiveTxn) copyShared(ctx context.Context, from, to string) (int64, error) {
+func (t *fileTxn) copyShared(ctx context.Context, from, to string) (int64, error) {
 	info, err := os.Lstat(from)
 	if err != nil {
 		return 0, err
 	}
 	i := &item{source: from, target: to, info: info}
-	t.undo = append(t.undo, func() error {
-		if i.staged {
-			return removeOwned(to + ".part")
-		}
-		if i.published {
-			return removeOwned(to)
-		}
-		return nil
-	})
-	if err = i.copyPart(ctx, make([]byte, min(bufferSize, info.Size())), &meter{Progress: Progress{Total: info.Size()}}); err != nil {
+	if err = i.copyPart(ctx, make([]byte, min(bufferSize, info.Size())), &meter{Progress: Progress{Total: info.Size()}}, t); err != nil {
 		return 0, err
 	}
 	if err = i.verify(); err != nil {
 		return 0, err
 	}
-	if err = i.publish(); err != nil {
+	if err = i.publish(ctx, t); err != nil {
 		return 0, err
 	}
 	return i.modified, nil
 }
 
-func (t *archiveTxn) relocate(ctx context.Context, db *database.Store, key database.SeasonKey, f database.PublishedFile, dest string, shared, keep bool, protected os.FileInfo) (database.PublishedFile, error) {
+func (t *fileTxn) relocate(ctx context.Context, db *database.Store, key database.SeasonKey, f database.PublishedFile, dest string, shared, keep bool, protected os.FileInfo) (database.PublishedFile, error) {
 	var out database.PublishedFile
 	from, err := checkStamp(f, protected)
 	if err != nil {
@@ -98,10 +66,9 @@ func (t *archiveTxn) relocate(ctx context.Context, db *database.Store, key datab
 			if _, err = parser.Native(f.Path + ".undo"); err != nil {
 				return out, err
 			}
-			if err = t.move(from, from+".undo"); err != nil {
+			if err = t.move(ctx, from, from+".undo", f.Size, f.Modified); err != nil {
 				return out, err
 			}
-			t.obsolete = append(t.obsolete, from+".undo")
 		}
 		return out, nil
 	}
@@ -112,7 +79,7 @@ func (t *archiveTxn) relocate(ctx context.Context, db *database.Store, key datab
 	if keep {
 		out.Modified, err = t.copyShared(ctx, from, to)
 	} else {
-		err = t.move(from, to)
+		err = t.move(ctx, from, to, f.Size, f.Modified)
 	}
 	return out, err
 }
@@ -128,20 +95,37 @@ func (e *Engine) archiveSeason(ctx context.Context, db *database.Store, key data
 		}
 		selected[p.r.ID] = true
 	}
-	var txn archiveTxn
-	committed := false
+	first := items[0]
+	for _, p := range items[1:] {
+		if !strings.EqualFold(p.lib, first.lib) {
+			return errors.New("同季存在多个作品目录，请核对后归档")
+		}
+	}
+	txn, err := beginFiles(ctx, db, first.r, database.ArchiveFiles, first.lib, e.webLibrary(first))
+	if err != nil {
+		return err
+	}
+	for _, p := range items[1:] {
+		txn.log.Members = append(txn.log.Members, p.r)
+	}
 	defer func() {
-		if !committed {
-			for i := len(txn.undo) - 1; i >= 0; i-- {
-				err = errors.Join(err, txn.undo[i]())
-			}
+		if !txn.log.Committed {
+			err = errors.Join(err, txn.finish())
 		}
 	}()
 	moved := map[string]database.PublishedFile{}
 	changes := make([]database.PublicationChange, len(items))
 	for i, p := range items {
 		dest := e.webLibrary(p)
-		if err = ensureDirectory(filepath.Join(dest, filepath.Base(filepath.Dir(p.r.Target))), protected[p.r.ID]); err != nil {
+		seasonDir := filepath.Join(dest, filepath.Base(filepath.Dir(p.r.Target)))
+		if err = ensureDirectory(seasonDir, protected[p.r.ID]); err != nil {
+			return err
+		}
+		planned := make(map[string]bool)
+		for _, f := range p.files {
+			planned[strings.ToLower(filepath.Join(seasonDir, filepath.Base(f.Path)))] = true
+		}
+		if err = checkTargetSubtitles(ctx, filepath.Join(seasonDir, filepath.Base(p.r.Target)), planned); err != nil {
 			return err
 		}
 		changes[i] = database.PublicationChange{Record: p.r, Before: p.files, After: make([]database.PublishedFile, len(p.files))}
@@ -183,12 +167,13 @@ func (e *Engine) archiveSeason(ctx context.Context, db *database.Store, key data
 			}
 		}
 	}
+	txn.committing = true
 	if err = db.ChangePublications(ctx, changes); err != nil {
 		return err
 	}
-	committed = true
-	for _, path := range txn.obsolete {
-		err = errors.Join(err, removeOwned(path))
+	txn.log.Committed = true
+	if err = txn.finish(); err != nil {
+		return err
 	}
 	cleaned := map[string]bool{}
 	for _, p := range items {

@@ -13,6 +13,7 @@ import (
 )
 
 type Match struct {
+	Warning  string `json:"warning,omitempty"`
 	Via      string `json:"via,omitempty"`
 	Provider string `json:"provider"`
 	ID       int    `json:"id"`
@@ -24,20 +25,48 @@ type Match struct {
 	Type     string `json:"media_type"`
 }
 
+type partialSearchError struct{ cause error }
+
+func (e *partialSearchError) Error() string {
+	return "简繁查询部分失败，候选可能不完整，请核对条目"
+}
+func (e *partialSearchError) Unwrap() error { return e.cause }
+
+// Only manual search may use an incomplete result set.
+func manualResults(out []Match, err error) ([]Match, error) {
+	if err == nil {
+		return out, nil
+	}
+	var partial *partialSearchError
+	if len(out) == 0 || !errors.As(err, &partial) {
+		return nil, err
+	}
+	for i := range out {
+		out[i].Warning = partial.Error()
+	}
+	return out, nil
+}
+
 // Search both spellings when they differ. Keep distinct IDs so that
 // automatic matching can still reject ambiguous titles.
 func searchTitles[T any](title string, search func(string) ([]T, error), id func(T) int) ([]T, error) {
-	items, err := search(title)
-	if err != nil {
-		return nil, err
-	}
+	items, firstErr := search(title)
 	simple := parser.SimplifiedTitle(title)
-	if simple == title {
-		return items, nil
+	if simple == title || errors.Is(firstErr, context.Canceled) {
+		return items, firstErr
 	}
-	more, err := search(simple)
-	if err != nil {
-		return nil, err
+	more, secondErr := search(simple)
+	if errors.Is(secondErr, context.Canceled) {
+		return nil, secondErr
+	}
+	if firstErr != nil || secondErr != nil {
+		if firstErr == nil && len(items) > 0 {
+			return items, &partialSearchError{secondErr}
+		}
+		if secondErr == nil && len(more) > 0 {
+			return more, &partialSearchError{firstErr}
+		}
+		return nil, errors.Join(firstErr, secondErr)
 	}
 	seen := make(map[int]bool, len(items))
 	for _, item := range items {
@@ -81,6 +110,7 @@ func (c *Client) Search(ctx context.Context, kind, query string, byID bool) ([]M
 		return nil, errors.New("请输入有效的片名或 TMDB ID")
 	}
 	var results []details
+	var searchErr error
 	if byID {
 		id, err := strconv.ParseInt(query, 10, 32)
 		if err != nil || id <= 0 {
@@ -95,10 +125,9 @@ func (c *Client) Search(ctx context.Context, kind, query string, byID bool) ([]M
 		}
 		results = []details{d}
 	} else {
-		var err error
-		results, err = c.searchTMDB(ctx, kind, query, 0)
-		if err != nil {
-			return nil, err
+		results, searchErr = c.searchTMDB(ctx, kind, query, 0)
+		if ctx.Err() != nil {
+			return nil, ctx.Err()
 		}
 	}
 	out := []Match{}
@@ -116,5 +145,5 @@ func (c *Client) Search(ctx context.Context, kind, query string, byID bool) ([]M
 		}
 		out = append(out, m)
 	}
-	return out, nil
+	return manualResults(out, searchErr)
 }

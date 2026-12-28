@@ -17,6 +17,47 @@ import (
 	"mediaflow/internal/database"
 )
 
+func TestPreviewDoesNotLearnAndRecheckBypassesCache(t *testing.T) {
+	c, api, root := mockClient(t)
+	c.seriesMemory = true
+	ctx := context.Background()
+	db, err := database.Open(ctx, filepath.Join(t.TempDir(), "preview.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		if err := db.Close(); err != nil {
+			t.Error(err)
+		}
+	}()
+	p, err := c.PreparePreview(ctx, db, filepath.Join(root, "Show.2020.S01E01.mkv"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p.Metadata.ID != 4 || p.Metadata.Episode == nil || p.Metadata.Episode.Number != 1 || len(p.Files()) != 4 {
+		t.Error(p.Metadata, p.Files())
+	}
+	if err = p.Cleanup(); err != nil {
+		t.Fatal(err)
+	}
+	if list, err := db.SeriesList(ctx); err != nil || len(list) != 0 {
+		t.Fatal(list, err)
+	}
+	if rows, err := db.Pending(ctx); err != nil || len(rows) != 0 {
+		t.Fatal(rows, err)
+	}
+	for _, lookup := range []func(context.Context, string, int, int) (Broadcast, error){c.SeasonBroadcast, c.RecheckBroadcast, c.SeasonBroadcast} {
+		if b, err := lookup(ctx, "tmdb", 4, 1); err != nil || b.Count != 2 {
+			t.Fatal(b, err)
+		}
+	}
+	for _, path := range []string{"/3/tv/4", "/3/tv/4/season/1"} {
+		if hits := api.count(path); hits != 2 {
+			t.Fatal(path, hits)
+		}
+	}
+}
+
 func TestSeriesAcrossRestart(t *testing.T) {
 	c, api, dir := mockClient(t)
 	c.seriesMemory = true

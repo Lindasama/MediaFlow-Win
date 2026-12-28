@@ -104,6 +104,10 @@ func Handler(c config.Config, dir string, store Recorder) http.Handler {
 				return
 			}
 			files, err = completedFiles(ctx, path, root, entries)
+			if err != nil && len(files) > 0 {
+				log.Printf("qBittorrent 部分文件已跳过: %v", err)
+				err = nil
+			}
 		} else {
 			files, err = Scan(ctx, path)
 		}

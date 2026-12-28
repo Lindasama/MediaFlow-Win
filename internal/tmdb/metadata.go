@@ -161,6 +161,9 @@ func (c *Client) match(ctx context.Context, f parser.Filename, assist bool) (int
 			return 0, err
 		}
 		if len(matches) == 1 {
+			if matches[0].Warning != "" {
+				return 0, fmt.Errorf("%w: %s", ErrManualReview, matches[0].Warning)
+			}
 			return matches[0].ID, nil
 		}
 		if len(matches) > 1 {

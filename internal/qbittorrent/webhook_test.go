@@ -19,6 +19,65 @@ import (
 
 type captures struct{ files []database.Source }
 
+func TestPartialPackAndUnsafePaths(t *testing.T) {
+	root := t.TempDir()
+	dir := filepath.Join(root, "Pack")
+	first := filepath.Join(dir, "Show.E01.mkv")
+	fixture(t, first, 10)
+	fixture(t, filepath.Join(dir, "Show.E03.mkv"), 9)
+	priority, size := 1, int64(10)
+	entry := func(name string) torrentFile {
+		return torrentFile{Name: name, Progress: 1, Priority: &priority, Size: &size}
+	}
+	entries := []torrentFile{entry("Pack/Show.E01.mkv"), entry("Pack/Show.E02.mkv"), entry("Pack/Show.E03.mkv")}
+	ctx := context.Background()
+	files, err := completedFiles(ctx, dir, root, entries)
+	if err == nil || !strings.Contains(err.Error(), "E02") || !strings.Contains(err.Error(), "E03") || len(files) != 1 || files[0].Path != first {
+		t.Fatal(files, err)
+	}
+	for _, bad := range []string{"../outside.mkv", "Pack/../../other.mkv", "/absolute.mkv", "C:/drive.mkv"} {
+		if got, err := completedFiles(ctx, dir, root, append(entries, entry(bad))); err == nil || len(got) > 0 {
+			t.Fatal(bad, got, err)
+		}
+	}
+	hash := strings.Repeat("a", 40)
+	remote := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var data any
+		switch r.URL.Path {
+		case "/api/v2/auth/login":
+			http.SetCookie(w, &http.Cookie{Name: "SID", Value: "demo", Path: "/"})
+			w.WriteHeader(204)
+			return
+		case "/api/v2/torrents/info":
+			data = []torrent{{Hash: hash, Name: "Pack", State: "stoppedUP", Progress: 1, Content: "/data/Pack", Category: "tv"}}
+		case "/api/v2/torrents/files":
+			data = entries
+		default:
+			t.Error(r.URL.Path)
+			http.NotFound(w, r)
+			return
+		}
+		if err := json.NewEncoder(w).Encode(data); err != nil {
+			t.Error(err)
+		}
+	}))
+	defer remote.Close()
+	cfg := config.Config{QBMode: "webui_auto", QBRemoteRoot: "/data", QBURL: remote.URL, QBUsername: "test", QBPassword: "secret", SourcePaths: []string{root}, Categories: []string{"tv"}}
+	progress := 0
+	res, err := PollProgress(ctx, cfg, func(n, total int, name string) {
+		if total != 1 || n != progress || n == 1 && name != "Pack" {
+			t.Errorf("invalid progress: %d/%d %s", n, total, name)
+		}
+		progress++
+	})
+	if progress != 2 {
+		t.Fatal(progress)
+	}
+	if err != nil || res.Failed != 0 || res.Partial != 1 || len(res.Warnings) != 1 || len(res.Files) != 1 || res.Files[0].Path != first || res.Files[0].Category != "tv" {
+		t.Fatal(res, err)
+	}
+}
+
 func (c *captures) Discover(_ context.Context, files []database.Source) (int64, error) {
 	c.files = append(c.files, files...)
 	return int64(len(files)), nil

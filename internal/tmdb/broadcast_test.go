@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
+	"time"
 
 	"mediaflow/internal/config"
 )
@@ -23,6 +24,10 @@ func TestSeasonBroadcast(t *testing.T) {
 		want                    Broadcast
 	}{
 		{"finished", ended, pair, Broadcast{Count: 2, Ended: true}},
+		{"truncated season", ended + `,"last_episode_to_air":{"season_number":1,"episode_number":12}`, first, Broadcast{}},
+		{"last below count", ended + `,"last_episode_to_air":` + first, pair, Broadcast{}},
+		{"different finale ID", ended + `,"last_episode_to_air":{"id":4,"season_number":1,"episode_number":2}`, pair, Broadcast{}},
+		{"contradictory totals", ended + `,"seasons":[{"season_number":1,"episode_count":12},{"season_number":1,"episode_count":2}]`, pair, Broadcast{}},
 		{"ongoing", running, pair, Broadcast{Count: 2, Airing: true}},
 		{"streaming before TV finale", scheduled + finale, first + "," + finale, Broadcast{Count: 2, Airing: true, FinalePending: true}},
 		{"unconfirmed last episode", scheduled + second, first + "," + finale, Broadcast{Count: 2, Airing: true}},
@@ -60,6 +65,16 @@ func TestSeasonBroadcast(t *testing.T) {
 			got, err := c.SeasonBroadcast(context.Background(), "tmdb", 5, 1)
 			if err != nil || got != tc.want {
 				t.Fatal(got, err)
+			}
+			if tc.name == "truncated season" {
+				if len(c.cache.entries) != 2 {
+					t.Fatal("expected series and season responses")
+				}
+				for key, e := range c.cache.entries {
+					if time.Until(e.expires) > time.Minute {
+						t.Fatalf("inconsistent response cached too long: %s", key)
+					}
+				}
 			}
 		})
 	}

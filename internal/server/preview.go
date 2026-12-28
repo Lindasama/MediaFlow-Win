@@ -7,39 +7,50 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"strings"
 
 	"mediaflow/internal/config"
 	"mediaflow/internal/database"
 	"mediaflow/internal/parser"
 	"mediaflow/internal/qbittorrent"
+	"mediaflow/internal/transfer"
 )
 
 type scanItem struct {
-	Path   string `json:"path"`
-	Size   int64  `json:"size"`
-	Reason string `json:"reason"`
-	Match  string `json:"match"`
-	Folder string `json:"folder,omitempty"`
+	Ref    int               `json:"ref,omitempty"`
+	Path   string            `json:"path"`
+	Size   int64             `json:"size"`
+	Reason string            `json:"reason"`
+	Match  string            `json:"match"`
+	Folder string            `json:"folder,omitempty"`
+	Detail *transfer.Preview `json:"detail,omitempty"`
 }
 
 type scanPlan struct {
-	Items   []scanItem          `json:"items"`
-	Count   int                 `json:"count"`
-	Version string              `json:"version"`
-	QB      *qbittorrent.Report `json:"qb,omitempty"`
-	files   []database.Source
+	Available  *uint64             `json:"available,omitempty"`
+	SpaceError string              `json:"space_error,omitempty"`
+	Items      []scanItem          `json:"items"`
+	Count      int                 `json:"count"`
+	Version    string              `json:"version"`
+	QB         *qbittorrent.Report `json:"qb,omitempty"`
+	files      []database.Source
 }
 
 // Recreate the plan at confirmation time. A client cannot submit arbitrary
 // source paths, and a new download cannot silently join an earlier preview.
 func (a *App) plan(ctx context.Context) (scanPlan, error) {
+	return a.planProgress(ctx, nil, true)
+}
+
+func (a *App) planProgress(ctx context.Context, progress func(int, int, string), full bool) (scanPlan, error) {
 	p := scanPlan{Items: []scanItem{}}
 	seen := make(map[string]bool)
 	visit := func(src database.Source, reason string) error {
-		if seen[src.Path] {
+		key := strings.ToLower(src.Path)
+		if seen[key] {
 			return nil
 		}
-		seen[src.Path] = true
+		seen[key] = true
 		item := scanItem{Path: src.Path, Size: src.Size, Reason: reason}
 		if reason == "" {
 			var err error
@@ -67,12 +78,16 @@ func (a *App) plan(ctx context.Context) (scanPlan, error) {
 		}
 		if item.Reason == "" {
 			p.files = append(p.files, src)
+			item.Ref = len(p.files)
 		}
 		p.Items = append(p.Items, item)
+		if progress != nil && !a.cfg.WebUI() {
+			progress(len(p.Items), 0, src.Path)
+		}
 		return nil
 	}
 	if a.cfg.WebUI() {
-		result, err := a.queue.Poll(ctx)
+		result, err := a.queue.Sync(ctx, progress, full, false)
 		if err != nil {
 			return p, err
 		}
@@ -90,7 +105,7 @@ func (a *App) plan(ctx context.Context) (scanPlan, error) {
 		}
 	}
 	p.Count = len(p.files)
-	data, err := json.Marshal([]any{a.cfg.Layout, a.cfg.AutoArchive, a.cfg.AutoUpgradeBD, a.cfg.Destination(), a.cfg.QBMode, p.files})
+	data, err := json.Marshal([]any{a.cfg.Layout, a.cfg.AutoArchive, a.cfg.AutoUpgradeBD, a.cfg.Destination(), a.cfg.QBMode, a.cfg.MetadataOrder(), a.cfg.SeriesMemory, a.cfg.BangumiAliases, a.cfg.Replacements, p.files})
 	if err != nil {
 		return p, err
 	}

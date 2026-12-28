@@ -21,7 +21,9 @@ import (
 type Scheduler struct {
 	cfg                    config.Config
 	polling                sync.Mutex
+	qbCache                qbittorrent.Cache
 	lastPoll               PollStatus
+	maintenanceWarning     string
 	db                     *database.Store
 	roots                  []string
 	interval, stable, base time.Duration
@@ -29,6 +31,8 @@ type Scheduler struct {
 	emby                   *emby.Client
 	engine                 *transfer.Engine
 	broadcast              transfer.SeasonLookup
+	freshBroadcast         transfer.SeasonLookup
+	rechecking             sync.Mutex
 	scrape                 func(context.Context, *database.Store, int64, *tmdb.Binding) (*tmdb.Prepared, error)
 	push                   func(context.Context, *database.Store, int64, *tmdb.Prepared, func(transfer.Progress)) (transfer.Result, error)
 	mu                     sync.Mutex
@@ -61,14 +65,20 @@ func New(cfg config.Config, db *database.Store) (*Scheduler, error) {
 	}
 	s.scrape = scraper.ScrapeRecord
 	s.push = engine.TryTransferRecord
-	if (cfg.AutoArchive || cfg.AutoUpgradeBD) && (cfg.Layout == "categorized" || cfg.Layout == "merged") {
-		s.engine = engine
-		s.broadcast = scraper.SeasonBroadcast
-	}
+	s.engine = engine
+	s.broadcast = scraper.SeasonBroadcast
+	s.freshBroadcast = scraper.RecheckBroadcast
 	if cfg.EmbyURL != "" || cfg.EmbyKey != "" {
 		s.emby, err = emby.New(cfg)
 		if err != nil {
 			return nil, err
+		}
+		s.emby.OnBatch = func(n int, err error) {
+			if err != nil {
+				db.Notify("Emby", "error", fmt.Sprintf("%d 个目录刷新失败，请核对服务连接与目录映射", n))
+				return
+			}
+			db.Notify("Emby", "info", fmt.Sprintf("已提交 %d 个目录刷新", n))
 		}
 	}
 	return s, nil
@@ -106,6 +116,14 @@ func (s *Scheduler) PollStatus() PollStatus {
 }
 
 func (s *Scheduler) Poll(ctx context.Context) (qbittorrent.PollResult, error) {
+	return s.PollProgress(ctx, nil)
+}
+
+func (s *Scheduler) PollProgress(ctx context.Context, progress func(int, int, string)) (qbittorrent.PollResult, error) {
+	return s.Sync(ctx, progress, false, true)
+}
+
+func (s *Scheduler) Sync(ctx context.Context, progress func(int, int, string), full, verifyNew bool) (qbittorrent.PollResult, error) {
 	if !s.polling.TryLock() {
 		return qbittorrent.PollResult{}, errors.New("正在查询 qBittorrent，请稍后重试")
 	}
@@ -113,7 +131,11 @@ func (s *Scheduler) Poll(ctx context.Context) (qbittorrent.PollResult, error) {
 	s.mu.Lock()
 	s.lastPoll.Running = true
 	s.mu.Unlock()
-	result, err := qbittorrent.Poll(ctx, s.cfg)
+	var verify *database.Store
+	if verifyNew {
+		verify = s.db
+	}
+	result, err := qbittorrent.PollCached(ctx, s.cfg, progress, &s.qbCache, full, verify)
 	status := PollStatus{Report: result.Report, Time: time.Now(), Videos: len(result.Files)}
 	if err != nil {
 		status.Error = err.Error()
@@ -121,6 +143,13 @@ func (s *Scheduler) Poll(ctx context.Context) (qbittorrent.PollResult, error) {
 	s.mu.Lock()
 	s.lastPoll = status
 	s.mu.Unlock()
+	if ctx.Err() == nil {
+		if err != nil {
+			s.db.Notify("同步", "error", "qBittorrent 查询失败，请在传输监控中检查连接和映射")
+		} else if result.Failed+result.Partial > 0 {
+			s.db.Notify("同步", "warning", fmt.Sprintf("%d 个种子无法读取，%d 个种子部分可用", result.Failed, result.Partial))
+		}
+	}
 	return result, err
 }
 
@@ -203,12 +232,55 @@ func (s *Scheduler) refresh(lib string) {
 	}
 }
 
+func (s *Scheduler) Seasons(ctx context.Context) ([]transfer.Season, error) {
+	if s.engine == nil {
+		return []transfer.Season{}, nil
+	}
+	return s.engine.Seasons(ctx, s.db, s.Paused())
+}
+
+func (s *Scheduler) ChangeEdition(ctx context.Context, id int64, v transfer.EditionAction) error {
+	if s.engine == nil {
+		return errors.New("请先配置媒体库")
+	}
+	return s.engine.ChangeEdition(ctx, s.db, id, v, s.refresh)
+}
+
+func (s *Scheduler) Recheck(ctx context.Context, k database.SeasonKey) error {
+	if s.engine == nil {
+		return errors.New("请先配置媒体库")
+	}
+	if !s.rechecking.TryLock() {
+		return errors.New("另一个季正在复查，请稍后再试")
+	}
+	defer s.rechecking.Unlock()
+	return s.engine.Recheck(ctx, s.db, k, s.freshBroadcast, s.refresh, s.Paused)
+}
+
+func (s *Scheduler) MaintenanceWarning() string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.maintenanceWarning
+}
+
 func (s *Scheduler) maintain(ctx context.Context, key database.SeasonKey, lookup transfer.SeasonLookup) {
 	if s.engine == nil || s.Paused() {
 		return
 	}
-	if err := s.engine.Maintain(ctx, s.db, key, lookup, s.refresh); err != nil && ctx.Err() == nil {
+	err := s.engine.Maintain(ctx, s.db, key, lookup, s.refresh)
+	if ctx.Err() != nil {
+		return
+	}
+	s.mu.Lock()
+	if err != nil {
+		s.maintenanceWarning = err.Error()
+	} else if key.ID == 0 {
+		s.maintenanceWarning = ""
+	}
+	s.mu.Unlock()
+	if err != nil {
 		log.Printf("动画库自动整理，稍后复查: %v", err)
+		s.db.Notify("整理", "warning", err.Error())
 	}
 }
 
@@ -249,6 +321,12 @@ func (s *Scheduler) update(id int64, p transfer.Progress) {
 
 // Run owns the scanner, workers and refresh consumer for the service lifetime.
 func (s *Scheduler) Run(ctx context.Context) error {
+	if s.engine != nil {
+		if err := s.engine.Recover(ctx, s.db); err != nil {
+			log.Printf("媒体库恢复: %v", err)
+			s.db.Notify("恢复", "error", err.Error())
+		}
+	}
 	if s.scrape != nil {
 		if err := s.db.RecoverQueue(ctx); err != nil {
 			if ctx.Err() != nil {

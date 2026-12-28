@@ -116,7 +116,7 @@ func TestMovieTransfer(t *testing.T) {
 			t.Error("invalid progress", p)
 		}
 		last = p
-	}, nil, RetryDelay)
+	}, managedFixture(t, in, want, filepath.Join(b.library, "poster.jpg")), RetryDelay)
 	if err != nil || result.CleanupErr != nil {
 		t.Fatal(err, result.CleanupErr)
 	}
@@ -197,7 +197,7 @@ func TestRollback(t *testing.T) {
 						put(t, filepath.Join(b.library, "fanart.jpg.part"), []byte("x"))
 					}
 				}
-			}, nil, RetryDelay)
+			}, managedFixture(t, in, b.video, poster), RetryDelay)
 			if err == nil || result.Target != "" {
 				t.Fatal("published on error")
 			}
@@ -298,9 +298,11 @@ func TestConcurrentEpisodes(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	done := make(chan error, 2)
-	for _, job := range []input{in, two} {
+	db := testStore(t)
+	for i, job := range []input{in, two} {
+		c := claimFixture(t, db, job, int64(i+1))
 		go func(job input) {
-			res, err := e.run(ctx, job, 0, nil, nil, RetryDelay)
+			res, err := e.run(ctx, job, 0, nil, c, RetryDelay)
 			done <- errors.Join(err, res.CleanupErr)
 		}(job)
 	}

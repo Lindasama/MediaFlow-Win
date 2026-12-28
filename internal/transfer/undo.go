@@ -103,10 +103,10 @@ func (e *Engine) Undo(ctx context.Context, db *database.Store, id int64) (err er
 	if err != nil {
 		return err
 	}
-	return e.removeBundle(ctx, r, lib, files, func() error { return db.Forget(ctx, id, r.Target) })
+	return e.removeBundle(ctx, db, r, lib, files, func() error { return db.Forget(ctx, id, r.Target) })
 }
 
-func (e *Engine) removeBundle(ctx context.Context, r database.Record, lib string, files []database.PublishedFile, forget func() error) (err error) {
+func (e *Engine) removeBundle(ctx context.Context, db *database.Store, r database.Record, lib string, files []database.PublishedFile, forget func() error) (err error) {
 	if len(files) < 1 || !strings.EqualFold(files[0].Path, r.Target) || len(files[0].Owners) != 1 || files[0].Owners[0] != r.ID || files[0].Size != r.Size {
 		return errors.New("视频已被替换，不能回滚")
 	}
@@ -128,7 +128,7 @@ func (e *Engine) removeBundle(ctx context.Context, r database.Record, lib string
 			return err
 		}
 	}
-	var owned []string
+	var owned []database.PublishedFile
 	for _, f := range files {
 		if len(f.Owners) > 1 {
 			continue
@@ -157,39 +157,29 @@ func (e *Engine) removeBundle(ctx context.Context, r database.Record, lib string
 		if err = absent(native + ".undo"); err != nil {
 			return err
 		}
-		owned = append(owned, native)
+		f.Path = native
+		owned = append(owned, f)
 	}
-	moved := 0
-	committed := false
+	txn, err := beginFiles(ctx, db, r, database.RemoveFiles, lib)
+	if err != nil {
+		return err
+	}
 	defer func() {
-		if committed {
-			return
-		}
-		for i := moved - 1; i >= 0; i-- {
-			path := owned[i]
-			restore := absent(path)
-			if restore == nil {
-				restore = os.Rename(path+".undo", path)
-			}
-			err = errors.Join(err, restore)
+		if !txn.log.Committed {
+			err = errors.Join(err, txn.finish())
 		}
 	}()
-	for _, path := range owned {
-		if err = ctx.Err(); err != nil {
+	for _, f := range owned {
+		if err = txn.move(ctx, f.Path, f.Path+".undo", f.Size, f.Modified); err != nil {
 			return err
 		}
-		if err = os.Rename(path, path+".undo"); err != nil {
-			return err
-		}
-		moved++
 	}
+	txn.committing = true
 	if err = forget(); err != nil {
 		return err
 	}
-	committed = true
-	for _, path := range owned {
-		err = errors.Join(err, removeOwned(path+".undo"))
-	}
+	txn.log.Committed = true
+	err = txn.finish()
 	if len(owned) > 0 {
 		err = errors.Join(err, cleanEmpty(filepath.Dir(r.Target), lib, protected))
 	}

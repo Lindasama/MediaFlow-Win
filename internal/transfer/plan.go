@@ -11,12 +11,14 @@ import (
 	"unicode/utf16"
 
 	"mediaflow/internal/config"
+	"mediaflow/internal/database"
 	"mediaflow/internal/parser"
 	"mediaflow/internal/tmdb"
 )
 
 type Engine struct {
 	archive, upgrade bool
+	retention        int
 	root             string
 	layout           string
 	sources          []string
@@ -27,7 +29,7 @@ func New(cfg config.Config) (*Engine, error) {
 	if err != nil {
 		return nil, err
 	}
-	e := &Engine{root: root, layout: cfg.Layout, archive: cfg.AutoArchive, upgrade: cfg.AutoUpgradeBD}
+	e := &Engine{root: root, layout: cfg.Layout, archive: cfg.AutoArchive, upgrade: cfg.AutoUpgradeBD, retention: cfg.RetentionDays}
 	for _, s := range cfg.SourcePaths {
 		p, err := parser.Absolute(s)
 		if err != nil {
@@ -58,10 +60,10 @@ type bundle struct {
 }
 
 type item struct {
-	modified                    int64
-	source, target              string // validated, native paths
-	info                        os.FileInfo
-	staged, backedUp, published bool
+	modified       int64
+	source, target string // validated, native paths
+	info           os.FileInfo
+	prior          database.PublishedFile
 }
 
 // Reserve room for both transaction suffixes and the longest subtitle name.

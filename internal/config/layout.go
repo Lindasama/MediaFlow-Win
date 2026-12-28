@@ -23,9 +23,17 @@ func SourceConflict(root, source string) bool {
 }
 
 var (
-	discTag = regexp.MustCompile(`(?i)(?:^|[^a-z0-9])(?:bd(?:rip|remux)?|blu[- ]?ray|brrip)(?:$|[^a-z0-9])`)
-	webTag  = regexp.MustCompile(`(?i)(?:^|[^a-z0-9])web[- ._]?(?:rip|dl)(?:$|[^a-z0-9])`)
+	discTag    = regexp.MustCompile(`(?i)(?:^|[^a-z0-9])(?:bd(?:rip|remux)?|blu[- ]?ray|brrip)(?:$|[^a-z0-9])`)
+	webTag     = regexp.MustCompile(`(?i)(?:^|[^a-z0-9])web[- ._]?(?:rip|dl)(?:$|[^a-z0-9])`)
+	nonDiscTag = regexp.MustCompile(`(?i)(?:^|[^a-z0-9])(?:web(?:[- ._]?(?:rip|dl))?|hdtv|dvd(?:rip)?)(?:$|[^a-z0-9])`)
 )
+
+// ConfirmedDisc is deliberately stricter than folder selection. A download
+// category or a parent directory alone is insufficient to retire another video.
+func ConfirmedDisc(source, category string) bool {
+	name := filepath.Base(source)
+	return discTag.MatchString(name) && !nonDiscTag.MatchString(source) && !nonDiscTag.MatchString(category)
+}
 
 // Folder returns only fixed directory names, never a raw category from the WebUI.
 func Folder(layout, source, category, kind string, animated bool) string {

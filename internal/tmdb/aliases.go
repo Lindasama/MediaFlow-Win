@@ -92,6 +92,7 @@ func (c *Client) aliasMatches(ctx context.Context, f parser.Filename) ([]Match, 
 	seenName := map[string]bool{normalized(f.Title): true}
 	seenID := map[int]bool{}
 	var matches []Match
+	var warning string
 	for _, query := range names {
 		key := normalized(query)
 		if key == "" || seenName[key] || len(query) > 512 {
@@ -103,6 +104,9 @@ func (c *Client) aliasMatches(ctx context.Context, f parser.Filename) ([]Match, 
 			return nil, err
 		}
 		for _, m := range results {
+			if m.Warning != "" {
+				warning = m.Warning
+			}
 			if seenID[m.ID] || m.Date != year {
 				continue
 			}
@@ -115,6 +119,11 @@ func (c *Client) aliasMatches(ctx context.Context, f parser.Filename) ([]Match, 
 			m.Via = "Bangumi 别名辅助 · " + strings.TrimSpace(query)
 			seenID[m.ID] = true
 			matches = append(matches, m)
+		}
+	}
+	if warning != "" {
+		for i := range matches {
+			matches[i].Warning = warning
 		}
 	}
 	return matches, nil

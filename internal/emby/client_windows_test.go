@@ -37,6 +37,56 @@ func TestLocalLibraryMapping(t *testing.T) {
 	}
 }
 
+func TestContinuousDownloadsFlush(t *testing.T) {
+	received := make(chan batch, 8)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var b batch
+		if err := json.NewDecoder(r.Body).Decode(&b); err != nil {
+			t.Error(err)
+		}
+		received <- b
+		w.WriteHeader(http.StatusNoContent)
+	}))
+	defer srv.Close()
+	c, err := New(config.Config{TargetType: "local", LocalRoot: `C:\Media`, EmbyKey: "demo", EmbyURL: srv.URL})
+	if err != nil {
+		t.Fatal(err)
+	}
+	c.window = 100 * time.Millisecond
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	go func() { done <- c.Run(ctx) }()
+	defer func() {
+		cancel()
+		if err := <-done; err != nil {
+			t.Error(err)
+		}
+	}()
+	for _, dir := range []string{`C:\Media\A`, `C:\Media\B`} {
+		if err := c.Enqueue(dir); err != nil {
+			t.Fatal(err)
+		}
+	}
+	repeat := time.NewTicker(c.window / 4)
+	defer repeat.Stop()
+	timeout := time.After(6 * c.window)
+	for {
+		select {
+		case <-repeat.C:
+			if err := c.Enqueue(`C:\Media\B`); err != nil {
+				t.Fatal(err)
+			}
+		case b := <-received:
+			if len(b.Updates) != 2 || b.Updates[0].Path != `C:\Media\A` {
+				t.Fatal(b)
+			}
+			return
+		case <-timeout:
+			t.Fatal("continuous activity postponed the first refresh")
+		}
+	}
+}
+
 func TestBatch(t *testing.T) {
 	received := make(chan batch, 8)
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

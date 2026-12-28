@@ -173,7 +173,7 @@ func (c *Client) SearchProvider(ctx context.Context, provider, kind, query strin
 			return nil, errors.New("请先配置 TMDB API Key")
 		}
 		out, err := c.Search(ctx, kind, query, byID)
-		if err == nil && c.bangumiAliases && !byID && !hasTitleMatch(out, query) {
+		if err == nil && c.bangumiAliases && !byID && (len(out) == 0 || out[0].Warning == "") && !hasTitleMatch(out, query) {
 			extra, aliasErr := c.aliasMatches(ctx, parser.Filename{Title: strings.TrimSpace(query), MediaType: kind})
 			if aliasErr != nil && len(out) == 0 {
 				return nil, aliasErr
@@ -209,8 +209,8 @@ func (c *Client) SearchProvider(ctx context.Context, provider, kind, query strin
 		id = int(v)
 	}
 	items, err := c.animeItems(ctx, provider, kind, query, id)
-	if err != nil {
-		return nil, err
+	if ctx.Err() != nil {
+		return nil, ctx.Err()
 	}
 	out := []Match{}
 	for _, m := range items {
@@ -220,7 +220,7 @@ func (c *Client) SearchProvider(ctx context.Context, provider, kind, query strin
 		}
 		out = append(out, Match{Provider: provider, Type: kind, ID: m.ID, Title: m.Title, Original: m.OriginalTitle, Overview: m.Overview, Poster: m.PosterURL, Date: year})
 	}
-	return out, nil
+	return manualResults(out, err)
 }
 func (c *Client) resolveAnime(ctx context.Context, provider string, f parser.Filename, id int) (parser.Filename, Metadata, error) {
 	var m Metadata

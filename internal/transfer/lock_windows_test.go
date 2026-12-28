@@ -86,7 +86,7 @@ func TestWindowsSharingViolation(t *testing.T) {
 			t.Fatal(err)
 		}
 		locked = false
-	}, nil, 20*time.Millisecond)
+	}, managedFixture(t, in, b.video), 20*time.Millisecond)
 	if err != nil || retries != 1 || result.Target == "" {
 		t.Fatal(err, retries, result)
 	}

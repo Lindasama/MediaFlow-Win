@@ -19,7 +19,7 @@ type SeasonKey struct {
 // their fingerprint and history but no longer count toward a complete season.
 func (s *Store) PublishedEpisodes(ctx context.Context, key SeasonKey) (list []Record, err error) {
 	where := `WHERE status='COMPLETED' AND media_type='tv' AND season>0 AND episode>0
- AND target_path IS NOT NULL AND EXISTS(SELECT 1 FROM settings WHERE key='files:'||media_records.id)`
+ AND target_path IS NOT NULL AND EXISTS(SELECT 1 FROM published_files WHERE key='files:'||media_records.id)`
 	var args []any
 	if key.ID > 0 {
 		where += " AND metadata_provider=? AND COALESCE(metadata_id,tmdb_id)=? AND season=?"
@@ -68,10 +68,12 @@ func (s *Store) ShowAsset(ctx context.Context, path string, key SeasonKey) (f Pu
 	return f, err
 }
 
-// Update all paths and shared owners in one transaction. A nil destination
-// retires an older edition only after the replacement has been published.
+// Update all archive paths and shared owners in one transaction.
 func (s *Store) ChangePublications(ctx context.Context, changes []PublicationChange) error {
-	return s.transaction(ctx, func(tx *sql.Tx) error {
+	if len(changes) == 0 {
+		return errors.New("缺少需要变更的入库记录")
+	}
+	return s.fileTransaction(ctx, changes[0].Record.ID, ArchiveFiles, func(tx *sql.Tx) error {
 		for _, ch := range changes {
 			r := ch.Record
 			current, err := readRecord(tx.QueryRowContext(ctx, recordSQL+"WHERE id=?", r.ID))
@@ -95,12 +97,6 @@ func (s *Store) ChangePublications(ctx context.Context, changes []PublicationCha
 			}
 		}
 		for _, ch := range changes {
-			if ch.After == nil {
-				if _, err := tx.ExecContext(ctx, "UPDATE media_records SET target_path=NULL,error_msg='已由蓝光版替换' WHERE id=?", ch.Record.ID); err != nil {
-					return err
-				}
-				continue
-			}
 			if len(ch.After) != len(ch.Before) {
 				return errors.New("归档清单不完整")
 			}
@@ -109,7 +105,7 @@ func (s *Store) ChangePublications(ctx context.Context, changes []PublicationCha
 				return err
 			}
 			var exists bool
-			if err = tx.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM settings WHERE key=?)", fileKey(target)).Scan(&exists); err != nil {
+			if err = tx.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM file_owners WHERE key=?)", fileKey(target)).Scan(&exists); err != nil {
 				return err
 			}
 			if exists {

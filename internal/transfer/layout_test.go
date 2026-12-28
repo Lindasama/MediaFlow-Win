@@ -60,7 +60,7 @@ func TestCategorizedPublication(t *testing.T) {
 			for i := range result.manifest {
 				result.manifest[i].Owners = []int64{1}
 			}
-			if err := e.removeBundle(context.Background(), r, lib, result.manifest, func() error { return nil }); err != nil {
+			if err := e.removeBundle(context.Background(), nil, r, lib, result.manifest, func() error { return nil }); err != nil {
 				t.Fatal(err)
 			}
 			missing(t, want)

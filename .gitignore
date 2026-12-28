@@ -2,6 +2,15 @@
 /MediaFlow.exe~
 /config.json
 /mediaflow.db*
+/data/
+/cache/
+/backups/
+/exports/
+/logs/
+/MediaFlow.Backups/
+/.mediaflow.lock
+/.migration-*
+/config.json.bak
 /notify_error.log
 /mediaflow_error.log
 /.ui-build/

@@ -17,6 +17,7 @@ import (
 	"mediaflow/internal/parser"
 	"mediaflow/internal/scheduler"
 	"mediaflow/internal/server"
+	"mediaflow/internal/storage"
 )
 
 func main() {
@@ -26,7 +27,7 @@ func main() {
 	}
 }
 
-func run(args []string) error {
+func run(args []string) (err error) {
 	exe, err := os.Executable()
 	if err != nil {
 		return err
@@ -41,15 +42,38 @@ func run(args []string) error {
 		}
 		return notify(dir, args[1:])
 	}
-	c, err := config.LoadOrCreate(dir)
-	if err != nil {
+	c, err := config.Load(dir)
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
 		return fmt.Errorf("load config: %w", err)
 	}
+	unlock, err := storage.Lock(dir)
+	if err != nil {
+		return err
+	}
+	defer func() { err = errors.Join(err, unlock()) }()
+	defer func() {
+		if err == nil {
+			return
+		}
+		folder, e := parser.StateDir(dir, "logs")
+		if e == nil {
+			e = parser.StateWrite(filepath.Join(folder, "startup-error.log"), []byte(time.Now().Format(time.RFC3339)+"\n"+err.Error()+"\n"))
+		}
+		err = errors.Join(err, e)
+	}()
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
 	defer stop()
-	listener, err := net.Listen("tcp4", c.ListenAddress())
+	bind := c.ListenAddress()
+	listener, err := net.Listen("tcp4", bind)
 	if err != nil {
 		return fmt.Errorf("listen for qBittorrent: %w", err)
+	}
+	c, err = storage.Initialize(ctx, dir)
+	if err == nil && c.ListenAddress() != bind {
+		err = errors.New("启动期间监听地址变化，请重新启动")
+	}
+	if err != nil {
+		return errors.Join(err, listener.Close())
 	}
 	return serve(ctx, listener, dir, c)
 }
@@ -97,17 +121,26 @@ func serveSession(ctx context.Context, listener net.Listener, dir string, c conf
 			err = errors.Join(err, closeErr)
 		}
 	}()
-	db, err := database.Open(ctx, filepath.Join(dir, "mediaflow.db"))
+	db, err := database.Open(ctx, config.DatabasePath(dir, c.Hybrid))
 	if err != nil {
 		return fmt.Errorf("open database: %w", err)
 	}
 	defer func() { err = errors.Join(err, db.Close()) }()
-	values, err := c.Values()
+	restored, err := db.FinishRestore(ctx, dir, &c)
 	if err != nil {
-		return err
+		return fmt.Errorf("应用恢复配置失败: %w", err)
 	}
-	if err = db.SaveSettings(ctx, values); err != nil {
-		return fmt.Errorf("save settings: %w", err)
+	if restored {
+		paused = true
+	}
+	if !c.Hybrid {
+		values, err := c.Values()
+		if err != nil {
+			return err
+		}
+		if err = db.SaveSettings(ctx, values); err != nil {
+			return fmt.Errorf("save settings: %w", err)
+		}
 	}
 	queue, err := scheduler.New(c, db)
 	if err != nil {
@@ -121,12 +154,16 @@ func serveSession(ctx context.Context, listener net.Listener, dir string, c conf
 		return err
 	}
 	*current = app
+	defer app.CloseScans()
 	server := &http.Server{
 		Addr: c.ListenAddress(), Handler: app,
 		ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 10 * time.Second,
 		WriteTimeout: 30 * time.Second, IdleTimeout: 60 * time.Second, MaxHeaderBytes: 32 << 10,
 	}
 	work, stop := context.WithCancel(ctx)
+	maintenance := make(chan struct{})
+	go func() { defer close(maintenance); app.RunData(work) }()
+	defer func() { stop(); <-maintenance }()
 	defer stop()
 	httpDone := make(chan error, 1)
 	queueDone := make(chan error, 1)
@@ -153,5 +190,7 @@ func serveSession(ctx context.Context, listener net.Listener, dir string, c conf
 	if queueDone != nil {
 		err = errors.Join(err, <-queueDone)
 	}
-	return err
+	app.CloseScans()
+	<-maintenance
+	return app.ApplyRestore(ctx, err)
 }

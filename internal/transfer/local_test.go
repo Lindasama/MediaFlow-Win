@@ -43,15 +43,16 @@ func TestLocalPublicationAndUndo(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	result, err := e.run(ctx, in, size, nil, func() error { return db.Transition(ctx, 1, database.Transferring, database.Verifying, "") }, 0)
+	record, err := db.Record(ctx, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	result, err := e.run(ctx, in, size, nil, &claim{db: db, record: record}, 0)
 	if err != nil || result.CleanupErr != nil {
 		t.Fatal(err, result.CleanupErr)
 	}
 	if len(result.Files) != 4 || result.Library != filepath.Join(cfg.LocalRoot, "剧集", "示例：测试 (2024)") || string(read(t, result.Target)) != "new-video" {
 		t.Fatal(result)
-	}
-	if err = db.CompleteTransfer(ctx, 1, result.Target, result.manifest...); err != nil {
-		t.Fatal(err)
 	}
 	r, err := db.Record(ctx, 1)
 	if err != nil || r.Provider != "bangumi" || r.MetadataID != m.MetadataID || r.TMDBID != 0 || !r.Undo {

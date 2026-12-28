@@ -47,8 +47,12 @@ func (c *Client) season(ctx context.Context, d details, n int) (seasonDetails, e
 	date := today()
 	count := len(s.Episodes)
 	declared := false
+	contradiction := false
 	for _, season := range d.Seasons {
 		if season.Number == n && season.Count > 0 {
+			if declared && count != season.Count {
+				contradiction = true
+			}
 			count = season.Count
 			declared = true
 		}
@@ -73,6 +77,11 @@ func (c *Client) season(ctx context.Context, d details, n int) (seasonDetails, e
 			valid = false
 		}
 		seen[ep.Number] = true
+		if last := d.LastEpisode; last != nil && last.Season == n && ep.Number == last.Number {
+			if last.ID > 0 && ep.ID != last.ID || last.AirDate != "" && ep.AirDate != "" && last.AirDate != ep.AirDate {
+				contradiction = true
+			}
+		}
 		if ep.Number == count {
 			final = ep
 		}
@@ -87,8 +96,18 @@ func (c *Client) season(ctx context.Context, d details, n int) (seasonDetails, e
 			}
 		}
 	}
+	if last := d.LastEpisode; last != nil && last.Season == n {
+		if last.Number < 1 || last.Number > count || b.Ended && last.Number != count {
+			contradiction = true
+		}
+	}
+	if contradiction {
+		b.Count = 0
+		valid = false
+	}
 	if !valid {
 		b.Ended = false
+		c.cache.retrySoon(fmt.Sprintf("/tv/%d?append_to_response=credits&language=zh-CN", d.ID), fmt.Sprintf("/tv/%d/season/%d?language=zh-CN", d.ID, n))
 	} else if declared && final.isFinale() && final.AirDate != "" {
 		last, next := d.LastEpisode, d.NextEpisode
 		// A generic "next episode" or a mid-season break is insufficient.
@@ -135,6 +154,12 @@ func (s subject) broadcast() Broadcast {
 	// Bangumi often has no end date yet on a currently airing series.
 	b.Airing = s.Platform == "TV" && s.Date != ""
 	return b
+}
+
+// RecheckBroadcast bypasses completed cache entries for this request only.
+// Concurrent scrapes still share any in-flight request and its fresh result.
+func (c *Client) RecheckBroadcast(ctx context.Context, provider string, id, n int) (Broadcast, error) {
+	return c.SeasonBroadcast(context.WithValue(ctx, refreshBroadcastKey{}, true), provider, id, n)
 }
 
 // SeasonBroadcast shares the scraper's bounded cache. Rechecking does not

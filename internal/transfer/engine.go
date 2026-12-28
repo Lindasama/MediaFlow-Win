@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"mediaflow/internal/database"
@@ -50,28 +51,41 @@ func (e *Engine) transferRecord(ctx context.Context, db *database.Store, id int6
 	if err != nil {
 		return Result{}, err
 	}
+	return e.publishRecord(ctx, db, id, in, report, delay)
+}
+
+func (e *Engine) chooseLibrary(ctx context.Context, db *database.Store, in *input) (string, error) {
 	m := in.meta
-	library, _, _, err := e.names(in, "")
+	library, _, _, err := e.names(*in, "")
 	if err != nil {
-		return Result{}, err
+		return "", err
 	}
 	// An airing series may be marked finished before its final download.
 	// Without auto-archive keep this season together in Serial.
 	if m.Episode != nil && m.Episode.Season > 0 && filepath.Dir(library) == filepath.Join("Anime", "WEBrip") {
 		rows, err := db.PublishedEpisodes(ctx, database.SeasonKey{Provider: m.Provider, ID: m.ID, Season: m.Episode.Season})
 		if err != nil {
-			return Result{}, err
+			return "", err
 		}
 		for _, r := range rows {
 			if p, ok := e.publication(r); ok && p.group == "Serial" {
 				in.keepSerial = true
-				library, _, _, err = e.names(in, "")
+				library, _, _, err = e.names(*in, "")
 				if err != nil {
-					return Result{}, err
+					return "", err
 				}
 				break
 			}
 		}
+	}
+	return library, nil
+}
+
+func (e *Engine) publishRecord(ctx context.Context, db *database.Store, id int64, in input, report func(Progress), delay time.Duration) (Result, error) {
+	m := in.meta
+	library, err := e.chooseLibrary(ctx, db, &in)
+	if err != nil {
+		return Result{}, err
 	}
 	release, err := acquire(ctx, "record:"+library)
 	if err != nil {
@@ -87,30 +101,76 @@ func (e *Engine) transferRecord(ctx context.Context, db *database.Store, id int6
 	if err != nil {
 		return Result{}, err
 	}
-	state := database.Transferring
-	verify := func() error {
-		if err := db.Transition(ctx, id, state, database.Verifying, ""); err != nil {
-			return err
-		}
-		state = database.Verifying
-		return nil
-	}
-	result, err := e.run(ctx, in, size, report, verify, delay)
-	// Cancellation should not prevent the outcome from being persisted.
-	finish, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
-	defer cancel()
+	c := &claim{db: db, record: database.Record{
+		ID: id, Source: in.source, Size: size, MediaType: m.MediaType, Title: m.Title,
+		Provider: m.Provider, MetadataID: m.ID, Season: identity.Season, Episode: identity.Episode, Status: database.Transferring,
+	}}
+	result, err := e.run(ctx, in, size, report, c, delay)
 	if err != nil {
-		return result, errors.Join(err, db.Transition(finish, id, state, database.Failed, err.Error()))
+		finish, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
+		defer cancel()
+		status := database.Failed
+		if errors.Is(err, ErrConflict) {
+			status = database.ManualReview
+		}
+		if dbErr := db.Transition(finish, id, c.record.Status, status, err.Error()); dbErr != nil {
+			return result, fmt.Errorf("记录传输结果失败 (%v): %w", err, dbErr)
+		}
 	}
-	if err = db.CompleteTransfer(finish, id, result.Target, result.manifest...); err != nil {
-		return result, fmt.Errorf("published %s but could not record completion: %w", result.Target, err)
+	return result, err
+}
+
+type claim struct {
+	db     *database.Store
+	record database.Record
+}
+
+// One season may span Serial and WEBrip. A directory lock alone cannot
+// serialize two releases whose titles, extensions or destinations differ.
+func (e *Engine) attempt(ctx context.Context, b *bundle, report func(Progress), c *claim) (Result, error) {
+	if c == nil || c.record.MediaType != "tv" || c.record.Season <= 0 || c.record.Episode <= 0 {
+		return b.attempt(ctx, report, c)
 	}
-	return result, nil
+	r := c.record
+	r.Target = b.video
+	current, ok := e.animeEdition(r)
+	if !ok {
+		return b.attempt(ctx, report, c)
+	}
+	key := database.SeasonKey{Provider: r.Provider, ID: r.MetadataID, Season: r.Season}
+	release, err := acquire(ctx, fmt.Sprintf("edition:%s:%d:%d:%d", key.Provider, key.ID, key.Season, r.Episode))
+	if err != nil {
+		return Result{}, err
+	}
+	defer release()
+	if err := e.checkEdition(ctx, c.db, current); err != nil {
+		return Result{}, err
+	}
+	return b.attempt(ctx, report, c)
+}
+
+func (e *Engine) checkEdition(ctx context.Context, db *database.Store, current publication) error {
+	r := current.r
+	key := database.SeasonKey{Provider: r.Provider, ID: r.MetadataID, Season: r.Season}
+	rows, err := db.PublishedEpisodes(ctx, key)
+	if err != nil {
+		return err
+	}
+	for _, old := range rows {
+		if old.Episode != r.Episode || strings.EqualFold(old.Target, r.Target) {
+			continue
+		}
+		prior, ok := e.publication(old)
+		if ok && (prior.group == "BDrip") == (current.group == "BDrip") {
+			return fmt.Errorf("%w: S%02dE%02d 已有 %s，拟写入 %s。保留旧版可删除待确认任务，替换请先回滚旧记录再重试", ErrConflict, r.Season, r.Episode, old.Target, r.Target)
+		}
+	}
+	return nil
 }
 
 // Each locked task waits on its own timer. No transfer buffer, NAS handle,
 // directory lock or SQLite transaction is held while the task is delayed.
-func (e *Engine) run(ctx context.Context, in input, size int64, report func(Progress), verify func() error, delay time.Duration) (Result, error) {
+func (e *Engine) run(ctx context.Context, in input, size int64, report func(Progress), c *claim, delay time.Duration) (Result, error) {
 	for {
 		b, err := e.plan(ctx, in)
 		if err != nil {
@@ -122,7 +182,7 @@ func (e *Engine) run(ctx context.Context, in input, size int64, report func(Prog
 		if b.items[0].info.Size() != size {
 			return Result{}, errors.New("source size changed since discovery")
 		}
-		result, err := b.attempt(ctx, report, verify)
+		result, err := e.attempt(ctx, b, report, c)
 		if delay <= 0 || !errors.Is(err, ErrBusy) {
 			return result, err
 		}

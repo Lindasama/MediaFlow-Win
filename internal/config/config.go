@@ -24,6 +24,16 @@ const DefaultPort = 8080
 const Filename = "config.json"
 
 type Config struct {
+	Hybrid      bool     `json:"-"`
+	Revision    string   `json:"-"`
+	ConfigHash  string   `json:"-"`
+	Protect     bool     `json:"protect_credentials"`
+	RootIDs     []string `json:"root_ids"`
+	Aliases     []Alias  `json:"aliases"`
+	CacheMB     int      `json:"cache_mb"`
+	BackupHours int      `json:"backup_hours"`
+	SharePath   string   `json:"share_path"`
+	ShareMode   string   `json:"share_mode"`
 	// AppDir is supplied by the running service, never by an HTTP or JSON client.
 	AppDir         string            `json:"-"`
 	Port           int               `json:"port"`
@@ -36,6 +46,7 @@ type Config struct {
 	Layout         string            `json:"library_layout"`
 	AutoArchive    bool              `json:"auto_archive"`
 	AutoUpgradeBD  bool              `json:"auto_upgrade_bd"`
+	RetentionDays  int               `json:"version_retention_days"`
 	LocalRoot      string            `json:"local_root"`
 	Provider       string            `json:"metadata_provider"`
 	Fallbacks      []string          `json:"metadata_fallbacks"`
@@ -46,6 +57,8 @@ type Config struct {
 	QBURL          string            `json:"qb_url"`
 	QBMode         string            `json:"qb_mode"`
 	QBRemoteRoot   string            `json:"qb_remote_root"`
+	QBMappings     []Mapping         `json:"qb_mappings"`
+	QBFullScan     bool              `json:"qb_full_scan"`
 	QBUsername     string            `json:"qb_username"`
 	QBPassword     string            `json:"qb_password"`
 	TMDBKey        string            `json:"tmdb_api_key"`
@@ -113,17 +126,26 @@ func (c Config) MetadataOrder() []string {
 }
 
 func (c Config) Validate(dir string) error {
+	if err := c.validateStorage(dir); err != nil {
+		return err
+	}
+	if c.RetentionDays < 0 || c.RetentionDays > 3650 {
+		return errors.New("旧版保留天数应为 0 到 3650")
+	}
 	if c.Layout != "" && c.Layout != "legacy" && c.Layout != "categorized" && c.Layout != "merged" {
 		return errors.New("未知的媒体库分类方式")
 	}
 	if !c.WebUI() && c.QBMode != "" && c.QBMode != "directory" {
 		return errors.New("未知的任务获取方式")
 	}
+	if err := c.ValidateMappings(); err != nil {
+		return err
+	}
 	if c.WebUI() {
 		if c.QBURL == "" || strings.TrimSpace(c.QBUsername) == "" || c.QBPassword == "" || len(c.SourcePaths) == 0 {
 			return errors.New("使用 WebUI 获取任务需要填写地址、账号、密码和可读取的下载源目录")
 		}
-		if c.QBRemoteRoot != "" {
+		if c.QBRemoteRoot != "" && len(c.QBMappings) == 0 {
 			if _, err := parser.MapDownload(c.QBRemoteRoot, c.QBRemoteRoot, c.SourcePaths[0]); err != nil {
 				return fmt.Errorf("qBittorrent 下载根目录无效: %w", err)
 			}
@@ -235,6 +257,15 @@ func Load(dir string) (Config, error) {
 	data, err := os.ReadFile(path)
 	if err != nil {
 		return c, err
+	}
+	var version struct {
+		Schema int `json:"schema_version"`
+	}
+	if err = json.Unmarshal(bytes.TrimPrefix(data, []byte{0xef, 0xbb, 0xbf}), &version); err != nil {
+		return c, err
+	}
+	if version.Schema != 0 {
+		return loadProfile(dir, data)
 	}
 	dec := json.NewDecoder(bytes.NewReader(bytes.TrimPrefix(data, []byte{0xef, 0xbb, 0xbf})))
 	dec.DisallowUnknownFields()

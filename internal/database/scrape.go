@@ -81,11 +81,20 @@ func (s *Store) SaveMatch(ctx context.Context, id int64, m Identity, series *Ser
 		if n != 1 {
 			return sql.ErrNoRows
 		}
-		if series != nil {
+		// Consume the explicit mapping only on a successful atomic save.
+		marker, err := tx.ExecContext(ctx, "DELETE FROM settings WHERE key='mapped:v1:'||?", id)
+		if err != nil {
+			return err
+		}
+		mapped, err := marker.RowsAffected()
+		if err != nil {
+			return err
+		}
+		if series != nil && mapped == 0 {
 			if m.Type != "tv" || series.Season != m.Season || series.MetadataID != mid || series.Provider != p {
 				return errors.New("系列与当前条目不符")
 			}
-			return rememberSeries(ctx, tx, *series)
+			return s.rememberSeries(ctx, tx, *series)
 		}
 		return nil
 	})

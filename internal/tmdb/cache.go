@@ -3,6 +3,8 @@ package tmdb
 import (
 	"context"
 	"errors"
+	"mediaflow/internal/cache"
+	"strings"
 	"sync"
 	"time"
 )
@@ -10,6 +12,7 @@ import (
 // Keys include the full API path (including series ID and season number)
 // and language. Concurrent readers share one load and may cancel independently.
 type responseCache struct {
+	disk    *cache.Disk
 	mu      sync.Mutex
 	entries map[string]*entry
 	bytes   int
@@ -20,6 +23,22 @@ type entry struct {
 	data    []byte
 	err     error
 	expires time.Time
+}
+
+type refreshBroadcastKey struct{}
+
+// Retry inconsistent metadata on the next maintenance cycle while sharing
+// the current response across a burst of simultaneous episode scrapes.
+func (c *responseCache) retrySoon(keys ...string) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	deadline := time.Now().Add(time.Minute)
+	for _, key := range keys {
+		c.disk.Drop(key)
+		if e := c.entries[key]; e != nil && e.expires.After(deadline) {
+			e.expires = deadline
+		}
+	}
 }
 
 func (c *responseCache) get(ctx context.Context, key string, load func() ([]byte, error)) ([]byte, error) {
@@ -43,7 +62,7 @@ func (c *responseCache) lookup(ctx context.Context, key string, load func() ([]b
 	}
 	now := time.Now()
 	if e := c.entries[key]; e != nil {
-		if e.expires.IsZero() || e.expires.After(now) {
+		if e.expires.IsZero() || (e.expires.After(now) && ctx.Value(refreshBroadcastKey{}) != true) {
 			c.mu.Unlock()
 			select {
 			case <-ctx.Done():
@@ -58,7 +77,23 @@ func (c *responseCache) lookup(ctx context.Context, key string, load func() ([]b
 	c.entries[key] = e
 	c.mu.Unlock()
 
-	data, err := load()
+	var data []byte
+	var expires time.Time
+	var err error
+	if ctx.Value(refreshBroadcastKey{}) != true {
+		data, expires = c.disk.Read(key)
+	}
+	if data == nil {
+		data, err = load()
+		if err == nil {
+			ttl := 6 * time.Hour
+			if strings.HasPrefix(key, "art:") {
+				ttl = 7 * 24 * time.Hour
+			}
+			expires = time.Now().Add(ttl)
+			c.disk.Put(key, data, expires)
+		}
+	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	e.data, e.err = data, err
@@ -67,7 +102,7 @@ func (c *responseCache) lookup(ctx context.Context, key string, load func() ([]b
 		delete(c.entries, key)
 		return nil, err, false
 	}
-	e.expires = time.Now().Add(6 * time.Hour)
+	e.expires = expires
 	c.bytes += len(data)
 	for c.bytes > 64<<20 || len(c.entries) > 512 {
 		oldest := ""

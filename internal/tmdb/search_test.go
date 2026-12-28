@@ -8,7 +8,42 @@ import (
 	"testing"
 
 	"mediaflow/internal/config"
+	"mediaflow/internal/parser"
 )
+
+func TestPartialSpellingSearch(t *testing.T) {
+	for _, failed := range []string{"學生會", "学生会", "both"} {
+		t.Run(failed, func(t *testing.T) {
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if failed == "both" || r.URL.Query().Get("query") == failed {
+					http.Error(w, "unavailable", 503)
+					return
+				}
+				if _, err := io.WriteString(w, `{"results":[{"id":81,"name":"学生会"}]}`); err != nil {
+					t.Error(err)
+				}
+			}))
+			defer server.Close()
+			c, err := NewClient(config.Config{TMDBKey: "test"})
+			if err != nil {
+				t.Fatal(err)
+			}
+			c.api = server.URL
+			ctx := context.Background()
+			items, err := c.SearchProvider(ctx, "tmdb", "tv", "學生會", false)
+			if failed == "both" {
+				if len(items) != 0 || err == nil {
+					t.Fatal(items, err)
+				}
+			} else if err != nil || len(items) != 1 || items[0].Warning == "" || items[0].ID != 81 {
+				t.Fatal(items, err)
+			}
+			if id, err := c.match(ctx, parser.Filename{Title: "學生會", MediaType: "tv"}, false); err == nil || id != 0 {
+				t.Fatal("partial auto match", id, err)
+			}
+		})
+	}
+}
 
 func TestManualSearch(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

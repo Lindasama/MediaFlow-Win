@@ -22,6 +22,11 @@ func (c *Client) resolveChecked(ctx context.Context, source string, bound *Bindi
 			return f, Metadata{}, fmt.Errorf("%w: %v", ErrManualReview, err)
 		}
 	}
+	if bound == nil {
+		if canonical := config.Canonical(c.globalNames, f.Title); canonical != f.Title {
+			f.Title, f.Alternate = canonical, f.Title
+		}
+	}
 	providers := (config.Config{Provider: c.provider, TMDBKey: c.key, Fallbacks: c.fallbacks}).MetadataOrder()
 	if bound != nil {
 		providers = []string{first(bound.Provider, c.provider)}

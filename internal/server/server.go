@@ -2,6 +2,8 @@
 package server
 
 import (
+	"context"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -13,6 +15,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"time"
 
 	"mediaflow/internal/config"
 	"mediaflow/internal/database"
@@ -25,19 +28,25 @@ import (
 )
 
 type App struct {
-	auth       loginState
-	Shutdown   bool
-	cfg        config.Config
-	dir        string
-	db         *database.Store
-	queue      *scheduler.Scheduler
-	tmdb       *tmdb.Client
-	engine     *transfer.Engine
-	mux        *http.ServeMux
-	configured sync.Mutex
-	Changed    chan struct{}
-	Next       net.Listener
-	NextConfig config.Config
+	relocation  *database.Relocation
+	mirrored    int64
+	health      libraryCheck
+	restore     *database.Snapshot
+	scans       scanJobs
+	inspectFile func(context.Context, database.Source) (transfer.Preview, error)
+	auth        loginState
+	Shutdown    bool
+	cfg         config.Config
+	dir         string
+	db          *database.Store
+	queue       *scheduler.Scheduler
+	tmdb        *tmdb.Client
+	engine      *transfer.Engine
+	mux         *http.ServeMux
+	configured  sync.Mutex
+	Changed     chan struct{}
+	Next        net.Listener
+	NextConfig  config.Config
 }
 
 func New(dir string, c config.Config, db *database.Store, q *scheduler.Scheduler) (*App, error) {
@@ -60,6 +69,13 @@ func New(dir string, c config.Config, db *database.Store, q *scheduler.Scheduler
 		}
 	}
 	m := a.mux
+	for _, route := range []string{"GET /api/data/status", "GET /api/data/export", "POST /api/data/check", "POST /api/data/cache", "POST /api/data/import", "POST /api/data/share", "POST /api/data/relocate"} {
+		m.HandleFunc(route, a.manageData)
+	}
+	a.inspectFile = a.inspectCandidate
+	m.HandleFunc("POST /api/scan/jobs", a.startScan)
+	m.HandleFunc("GET /api/scan/jobs/{id}", a.scanStatus)
+	m.HandleFunc("DELETE /api/scan/jobs/{id}", a.cancelScan)
 	m.HandleFunc("POST /api/login", a.login)
 	m.HandleFunc("POST /api/logout", a.logout)
 	m.HandleFunc("POST /api/service", a.service)
@@ -67,7 +83,12 @@ func New(dir string, c config.Config, db *database.Store, q *scheduler.Scheduler
 	m.HandleFunc("GET /api/dashboard", a.dashboard)
 	m.HandleFunc("GET /api/records", a.records)
 	m.HandleFunc("GET /api/series", a.series)
+	m.HandleFunc("GET /api/seasons", a.seasons)
+	m.HandleFunc("POST /api/seasons/recheck", a.recheckSeason)
 	m.HandleFunc("DELETE /api/series/{key}", a.forgetSeries)
+	m.HandleFunc("PUT /api/series/{key}", a.editSeries)
+	m.HandleFunc("GET /api/editions", a.editions)
+	m.HandleFunc("POST /api/editions/{id}", a.changeEdition)
 	m.HandleFunc("GET /api/records/{id}/poster", a.poster)
 	m.HandleFunc("POST /api/records/{id}/undo", a.undo)
 	m.HandleFunc("POST /api/records/{id}/retry", a.retry)
@@ -77,12 +98,23 @@ func New(dir string, c config.Config, db *database.Store, q *scheduler.Scheduler
 	m.HandleFunc("GET /api/tmdb/search", a.search)
 	m.HandleFunc("GET /api/metadata/search", a.search)
 	m.HandleFunc("POST /api/review/bind", a.bind)
+	m.HandleFunc("POST /api/review/parse", a.parseReviewName)
 	m.HandleFunc("POST /api/review/dismiss", a.dismiss)
 	m.HandleFunc("POST /api/review/recognize", a.recognize)
 	m.HandleFunc("GET /api/settings", a.settings)
 	m.HandleFunc("GET /api/lan", a.lanInfo)
 	m.HandleFunc("PUT /api/settings", a.save)
 	m.HandleFunc("GET /api/qb/command", a.command)
+	m.HandleFunc("POST /api/qb/map", a.testMapping)
+	m.HandleFunc("GET /api/health", a.healthCheck)
+	m.HandleFunc("POST /api/health", a.healthCheck)
+	m.HandleFunc("DELETE /api/health", a.healthCheck)
+	m.HandleFunc("GET /api/notifications", a.notifications)
+	m.HandleFunc("POST /api/notifications/read", a.notifications)
+	m.HandleFunc("POST /api/notifications/retry", a.notifications)
+	m.HandleFunc("GET /api/backups", a.backups)
+	m.HandleFunc("POST /api/backups", a.backups)
+	m.HandleFunc("POST /api/backups/{id}/restore", a.backups)
 	m.Handle("GET /", http.FileServer(http.FS(web.Assets)))
 	return a, nil
 }
@@ -124,7 +156,11 @@ func respond(w http.ResponseWriter, code int, v any) {
 }
 func fail(w http.ResponseWriter, code int, err error) { respond(w, code, object{"error": err.Error()}) }
 func decode(w http.ResponseWriter, r *http.Request, v any) bool {
-	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20))
+	var limit int64 = 1 << 20
+	if r.URL.Path == "/api/data/import" {
+		limit = 40 << 20
+	}
+	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, limit))
 	dec.DisallowUnknownFields()
 	if err := dec.Decode(v); err != nil || dec.Decode(new(any)) != io.EOF {
 		fail(w, 400, errors.New("JSON 数据格式或字段不正确"))
@@ -147,10 +183,52 @@ func (a *App) dashboard(w http.ResponseWriter, r *http.Request) {
 		fail(w, 500, err)
 		return
 	}
-	respond(w, 200, object{"stats": stats, "progress": a.queue.Progress(), "paused": a.queue.Paused(), "metadata_order": a.cfg.MetadataOrder(),
+	unread, last, err := a.db.Unread(r.Context())
+	if err != nil {
+		fail(w, 500, err)
+		return
+	}
+	respond(w, 200, object{"unread": unread, "last_event": last, "local": localConsole(r), "stats": stats, "progress": a.queue.Progress(), "paused": a.queue.Paused(), "metadata_order": a.cfg.MetadataOrder(),
 		"qb_mode": a.cfg.QBMode, "qb_poll": a.queue.PollStatus(),
-		"configured": a.engine != nil && a.cfg.MetadataReady(), "nas": a.cfg.NASRoot, "target_type": a.cfg.TargetType, "destination": a.cfg.Destination(), "provider": a.cfg.Provider, "metadata_ready": a.cfg.MetadataReady(), "emby": a.cfg.EmbyURL != "", "tmdb": a.cfg.TMDBKey != "", "scan_minutes": a.cfg.ScanMinutes})
+		"maintenance_warning": a.queue.MaintenanceWarning(),
+		"configured":          a.engine != nil && a.cfg.MetadataReady(), "nas": a.cfg.NASRoot, "target_type": a.cfg.TargetType, "destination": a.cfg.Destination(), "provider": a.cfg.Provider, "metadata_ready": a.cfg.MetadataReady(), "emby": a.cfg.EmbyURL != "", "tmdb": a.cfg.TMDBKey != "", "scan_minutes": a.cfg.ScanMinutes})
 }
+func (a *App) seasons(w http.ResponseWriter, r *http.Request) {
+	rows, err := a.queue.Seasons(r.Context())
+	if err != nil {
+		fail(w, 500, err)
+		return
+	}
+	respond(w, 200, object{"items": rows, "archive": a.cfg.AutoArchive, "upgrade": a.cfg.AutoUpgradeBD, "paused": a.queue.Paused(), "legacy": a.cfg.Layout == "legacy"})
+}
+
+func (a *App) recheckSeason(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Provider string `json:"provider"`
+		ID       int    `json:"id"`
+		Season   int    `json:"season"`
+	}
+	if !decode(w, r, &req) {
+		return
+	}
+	if !config.ValidProvider(req.Provider) || req.ID <= 0 || req.ID > 2147483647 || req.Season < 1 || req.Season > 999 {
+		fail(w, 400, errors.New("请指定有效的来源、条目和正片季号"))
+		return
+	}
+	if err := http.NewResponseController(w).SetWriteDeadline(time.Now().Add(2 * time.Minute)); err != nil && !errors.Is(err, http.ErrNotSupported) {
+		fail(w, 500, err)
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 110*time.Second)
+	defer cancel()
+	key := database.SeasonKey{Provider: req.Provider, ID: req.ID, Season: req.Season}
+	if err := a.queue.Recheck(ctx, key); err != nil {
+		fail(w, 409, err)
+		return
+	}
+	respond(w, 200, object{"ok": true})
+}
+
 func (a *App) records(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
 	page, size := 1, 20
@@ -238,8 +316,12 @@ func (a *App) retry(w http.ResponseWriter, r *http.Request) {
 	if id == 0 {
 		return
 	}
-	if err := a.db.Transition(r.Context(), id, database.Failed, database.Detected, ""); err != nil {
-		fail(w, 409, errors.New("只能重试失败任务"))
+	if err := a.db.Retry(r.Context(), id); err != nil {
+		if !errors.Is(err, sql.ErrNoRows) {
+			fail(w, 500, err)
+			return
+		}
+		fail(w, 409, errors.New("只能重试失败任务或已识别但尚未入库的待确认任务。若有未完成的文件操作，请检查原媒体库后重启服务。"))
 		return
 	}
 	a.queue.Wake()
@@ -266,11 +348,38 @@ func (a *App) search(w http.ResponseWriter, r *http.Request) {
 	}
 	respond(w, 200, results)
 }
+
+// A temporary display name is parsed in memory and never used for file access.
+func (a *App) parseReviewName(w http.ResponseWriter, r *http.Request) {
+	var v struct {
+		Name string `json:"name"`
+	}
+	if !decode(w, r, &v) {
+		return
+	}
+	v.Name = strings.TrimSpace(v.Name)
+	if v.Name == "" || len(v.Name) > 4096 || strings.ContainsAny(v.Name, "/\\\x00\r\n") {
+		fail(w, 400, errors.New("请填写单个文件名，不含目录"))
+		return
+	}
+	f, err := parser.ParseAnimeFilename(v.Name, a.cfg.Replacements)
+	if err != nil && !errors.Is(err, parser.ErrAmbiguous) {
+		fail(w, 422, err)
+		return
+	}
+	if err != nil || f.MediaType != "tv" || f.Episode < 1 {
+		fail(w, 422, errors.New("没有识别到单集，请调整识别用文件名或直接填写目标季集"))
+		return
+	}
+	respond(w, 200, object{"title": f.Title, "season": f.Season, "episode": f.Episode})
+}
+
 func (a *App) bind(w http.ResponseWriter, r *http.Request) {
 	var b database.Binding
 	if !decode(w, r, &b) {
 		return
 	}
+	b.Replacements = a.cfg.Replacements
 	if err := a.db.Bind(r.Context(), b); err != nil {
 		fail(w, 409, err)
 		return
@@ -372,6 +481,45 @@ func (a *App) forgetSeries(w http.ResponseWriter, r *http.Request) {
 	respond(w, 200, object{"ok": true})
 }
 
+func (a *App) editSeries(w http.ResponseWriter, r *http.Request) {
+	var v database.SeriesEdit
+	if !decode(w, r, &v) {
+		return
+	}
+	m, err := a.db.EditSeries(r.Context(), r.PathValue("key"), v)
+	if err != nil {
+		fail(w, 409, err)
+		return
+	}
+	respond(w, 200, m)
+}
+
+func (a *App) editions(w http.ResponseWriter, r *http.Request) {
+	rows := []transfer.EditionGroup{}
+	if a.engine != nil {
+		var err error
+		rows, err = a.engine.Editions(r.Context(), a.db)
+		if err != nil {
+			fail(w, 500, err)
+			return
+		}
+	}
+	respond(w, 200, object{"items": rows, "retention": a.cfg.RetentionDays, "upgrade": a.cfg.AutoUpgradeBD})
+}
+
+func (a *App) changeEdition(w http.ResponseWriter, r *http.Request) {
+	id := recordID(w, r)
+	var v transfer.EditionAction
+	if id == 0 || !decode(w, r, &v) {
+		return
+	}
+	if err := a.queue.ChangeEdition(r.Context(), id, v); err != nil {
+		fail(w, 409, err)
+		return
+	}
+	respond(w, 200, object{"ok": true})
+}
+
 func (a *App) settings(w http.ResponseWriter, r *http.Request) {
 	c := a.cfg
 	c.LANKey = ""
@@ -407,6 +555,11 @@ func (a *App) save(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	c := input.Config
+	c.Hybrid, c.ConfigHash, c.AppDir = a.cfg.Hybrid, a.cfg.ConfigHash, a.dir
+	if !localConsole(r) && (c.ShareMode != a.cfg.ShareMode || c.SharePath != a.cfg.SharePath || c.Protect != a.cfg.Protect) {
+		fail(w, 403, errors.New("共享目录与凭据保护仅可在部署机设置"))
+		return
+	}
 	if err := a.configureAccess(r, &c, input.Password); err != nil {
 		fail(w, 400, err)
 		return
@@ -418,6 +571,9 @@ func (a *App) save(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		c.SourcePaths[i] = normalized
+	}
+	if c.Hybrid {
+		c.AssignRoots(a.cfg)
 	}
 	if err := c.Validate(a.dir); err != nil {
 		fail(w, 400, err)
@@ -447,13 +603,15 @@ func (a *App) save(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}()
-	if err = c.Save(a.dir); err != nil {
+	if c, err = c.Commit(a.dir); err != nil {
 		fail(w, 500, err)
 		return
 	}
-	if err = a.db.SaveSettings(r.Context(), values); err != nil {
-		fail(w, 500, errors.Join(err, a.cfg.Save(a.dir)))
-		return
+	if !c.Hybrid {
+		if err = a.db.SaveSettings(r.Context(), values); err != nil {
+			fail(w, 500, errors.Join(err, a.cfg.Save(a.dir)))
+			return
+		}
 	}
 	a.Next = next
 	a.NextConfig = c

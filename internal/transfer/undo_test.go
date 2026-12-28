@@ -48,7 +48,7 @@ func TestUndoBundle(t *testing.T) {
 				files[1].Path = sub
 			}
 			called := false
-			err = e.removeBundle(ctx, r, lib, files, func() error {
+			err = e.removeBundle(ctx, nil, r, lib, files, func() error {
 				called = true
 				if scenario == "commit failure" {
 					return errors.New("simulated database failure")

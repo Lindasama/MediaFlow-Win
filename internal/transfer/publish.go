@@ -80,63 +80,82 @@ func absent(path string) error {
 	return &os.PathError{Op: "refuse overwrite", Path: path, Err: os.ErrExist}
 }
 
-func (i *item) backup() error {
-	info, err := os.Lstat(i.target)
-	if errors.Is(err, os.ErrNotExist) {
-		return nil
-	}
-	if err != nil {
-		return err
-	}
-	if !info.Mode().IsRegular() {
-		return fmt.Errorf("unsafe existing target: %s", i.target)
-	}
-	bak := i.target + ".bak"
-	if err = absent(bak); err != nil {
-		return err
-	}
-	if err = os.Rename(i.target, bak); err != nil {
-		return err
-	}
-	i.backedUp = true
-	return nil
+var ErrConflict = errors.New("目标冲突，已保留原件，请人工确认")
+var ErrRecovery = errors.New("文件操作未完成，请检查媒体库并重启服务恢复")
+
+// Check the entire bundle before the first rename, including shared artwork.
+// An untracked transfer cannot establish ownership of an existing file.
+func (b *bundle) preflight(ctx context.Context, c *claim) error {
+	return b.checkFiles(ctx, c, true)
 }
 
-func (i *item) publish() error {
-	if err := absent(i.target); err != nil {
-		return err
-	}
-	if err := os.Rename(i.target+".part", i.target); err != nil {
-		return err
-	}
-	i.staged = false
-	i.published = true
-	return nil
-}
-
-// Roll back only files created or moved by this attempt. Restore the original
-// video last. A conflicting new file must leave the backup intact for recovery.
-func (b *bundle) rollback() error {
-	var result error
-	for n := len(b.items) - 1; n >= 0; n-- {
-		i := b.items[n]
-		if i.staged {
-			result = errors.Join(result, removeOwned(i.target+".part"))
+func (b *bundle) checkFiles(ctx context.Context, c *claim, dirExists bool) error {
+	planned := map[string]bool{}
+	for _, i := range b.items {
+		path, err := parser.Absolute(i.target)
+		if err != nil {
+			return err
 		}
-		if i.published {
-			result = errors.Join(result, removeOwned(i.target))
+		planned[strings.ToLower(path)] = true
+		for _, suffix := range []string{".part", ".bak", ".undo"} {
+			native, err := parser.Native(path + suffix)
+			if err != nil {
+				return err
+			}
+			if err = absent(native); err != nil {
+				if errors.Is(err, os.ErrExist) {
+					return fmt.Errorf("发现未清理的临时文件，已保留现场，请核对后重试: %w", err)
+				}
+				return err
+			}
 		}
-		if i.backedUp {
-			err := absent(i.target)
-			if err == nil {
-				err = os.Rename(i.target+".bak", i.target)
+		if c != nil {
+			shared := filepath.Dir(path) == b.library && (filepath.Base(path) == "poster.jpg" || filepath.Base(path) == "fanart.jpg" || filepath.Base(path) == "tvshow.nfo" || filepath.Base(path) == "movie.nfo")
+			i.prior, err = c.db.PriorFile(ctx, path, c.record, shared)
+			if errors.Is(err, database.ErrOwnership) {
+				return fmt.Errorf("%w: %s (%v)", ErrConflict, path, err)
 			}
 			if err != nil {
-				result = errors.Join(result, fmt.Errorf("restore %s.bak: %w", i.target, err))
+				return err
+			}
+		}
+		info, err := os.Lstat(i.target)
+		if errors.Is(err, os.ErrNotExist) && i.prior.Path == "" {
+			continue
+		}
+		if err != nil && !errors.Is(err, os.ErrNotExist) {
+			return err
+		}
+		if err != nil || i.prior.Path == "" || !info.Mode().IsRegular() || info.Size() != i.prior.Size || info.ModTime().UnixNano() != i.prior.Modified {
+			return fmt.Errorf("%w: %s 缺少有效清单或已被修改", ErrConflict, path)
+		}
+	}
+	if old := b.items[0].prior; old.Path != "" {
+		files, err := c.db.Files(ctx, old.Owners[0])
+		if err != nil {
+			return err
+		}
+		for _, f := range files {
+			if !planned[strings.ToLower(f.Path)] && len(f.Owners) == 1 {
+				return fmt.Errorf("%w: 新版本缺少原配套文件 %s", ErrConflict, f.Path)
 			}
 		}
 	}
-	return result
+	if !dirExists {
+		return nil
+	}
+	return checkTargetSubtitles(ctx, b.video, planned)
+}
+
+func (i *item) backup(ctx context.Context, t *fileTxn) error {
+	if i.prior.Path == "" {
+		return absent(i.target)
+	}
+	return t.move(ctx, i.target, i.target+".bak", i.prior.Size, i.prior.Modified)
+}
+
+func (i *item) publish(ctx context.Context, t *fileTxn) error {
+	return t.move(ctx, i.target+".part", i.target, i.info.Size(), i.modified)
 }
 
 func removeOwned(path string) error {
@@ -158,7 +177,7 @@ type Result struct {
 	CleanupErr      error
 }
 
-func (b *bundle) attempt(ctx context.Context, report func(Progress), verify func() error) (result Result, err error) {
+func (b *bundle) attempt(ctx context.Context, report func(Progress), c *claim) (result Result, err error) {
 	release, err := acquire(ctx, b.library)
 	if err != nil {
 		return result, err
@@ -171,87 +190,91 @@ func (b *bundle) attempt(ctx context.Context, report func(Progress), verify func
 	if err = ensureDirectory(filepath.Dir(b.video), sourceDir); err != nil {
 		return result, err
 	}
-	for _, i := range b.items {
-		if err = absent(i.target + ".part"); err != nil {
-			return result, err
-		}
-		if err = absent(i.target + ".bak"); err != nil {
-			return result, err
-		}
+	var db *database.Store
+	var r database.Record
+	if c != nil {
+		c.record.Target = b.video
+		db, r = c.db, c.record
 	}
-	if err = ctx.Err(); err != nil {
+	if err = b.preflight(ctx, c); err != nil {
 		return result, err
 	}
+	t, err := beginFiles(ctx, db, r, database.PublishFiles, b.library)
+	if err != nil {
+		return result, err
+	}
+	defer func() {
+		cleanup := t.finish()
+		if t.log.Committed {
+			result.CleanupErr = cleanup
+		} else if cleanup != nil {
+			err = fmt.Errorf("%w (%v): %v", ErrRecovery, err, cleanup)
+		} else {
+			result = Result{}
+		}
+	}()
 	video := b.items[0]
-	if err = video.backup(); err != nil {
-		// ERROR_SHARING_VIOLATION and ERROR_LOCK_VIOLATION, including LinkError.
+	if err = video.backup(ctx, t); err != nil {
 		if errors.Is(err, syscall.Errno(32)) || errors.Is(err, syscall.Errno(33)) {
 			return result, errors.Join(ErrBusy, err)
 		}
 		return result, err
 	}
-	defer func() {
-		if !video.published {
-			err = errors.Join(err, b.rollback())
-		}
-	}()
 	start := time.Now()
 	meter := &meter{Progress: Progress{Target: b.video, Total: b.total, Status: database.Transferring}, start: start, last: start, report: report}
 	meter.emit()
 	buf := make([]byte, bufferSize)
 	for _, i := range b.items {
-		if err = i.copyPart(ctx, buf, meter); err != nil {
+		if err = i.copyPart(ctx, buf, meter, t); err != nil {
 			return result, err
 		}
 	}
 	if err = ctx.Err(); err != nil {
 		return result, err
 	}
-	if verify != nil {
-		if err = verify(); err != nil {
+	if c != nil {
+		if err = db.Transition(ctx, r.ID, database.Transferring, database.Verifying, ""); err != nil {
 			return result, err
 		}
+		c.record.Status = database.Verifying
 	}
 	meter.Status = database.Verifying
 	meter.emit()
-	paths := make([]string, 0, len(b.items))
 	for _, i := range b.items {
+		if err = i.verify(); err != nil {
+			return result, err
+		}
 		path, parseErr := parser.Absolute(i.target)
 		if parseErr != nil {
 			return result, parseErr
 		}
-		paths = append(paths, path)
+		result.Files = append(result.Files, path)
+		result.manifest = append(result.manifest, database.PublishedFile{Path: path, Size: i.info.Size(), Modified: i.modified})
 	}
 	for _, i := range b.items[1:] {
-		if err = ctx.Err(); err != nil {
+		if err = i.backup(ctx, t); err != nil {
 			return result, err
 		}
-		if err = i.verify(); err != nil {
-			return result, err
-		}
-		if err = i.backup(); err != nil {
-			return result, err
-		}
-		if err = i.publish(); err != nil {
+		if err = i.publish(ctx, t); err != nil {
 			return result, err
 		}
 	}
 	if err = video.verify(); err != nil {
 		return result, err
 	}
-	if err = ctx.Err(); err != nil {
+	if err = video.publish(ctx, t); err != nil {
 		return result, err
 	}
-	if err = video.publish(); err != nil {
-		return result, err
-	}
-	result = Result{Target: b.video, Library: b.library, Files: paths}
-	for index, i := range b.items {
-		result.manifest = append(result.manifest, database.PublishedFile{Path: paths[index], Size: i.info.Size(), Modified: i.modified})
-		if i.backedUp {
-			result.CleanupErr = errors.Join(result.CleanupErr, removeOwned(i.target+".bak"))
+	result.Target, result.Library = b.video, b.library
+	if db != nil {
+		finish, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
+		defer cancel()
+		t.committing = true
+		if err = db.CompleteTransfer(finish, r.ID, b.video, result.manifest...); err != nil {
+			return result, fmt.Errorf("入库登记失败: %w", err)
 		}
 	}
+	t.log.Committed = true
 	meter.Status = database.Completed
 	meter.Percent = 100
 	meter.Elapsed = time.Since(start)

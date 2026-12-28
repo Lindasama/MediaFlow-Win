@@ -10,7 +10,7 @@ import (
 	"strings"
 )
 
-// Keep exact publication receipts in settings without extending the SPEC schema.
+// Keep exact publication receipts in partitioned SQLite tables.
 // Shared show artwork and NFOs retain all live owners and the newest file stamp.
 type PublishedFile struct {
 	Path           string
@@ -26,12 +26,12 @@ func setJSON(ctx context.Context, tx *sql.Tx, key string, value any) error {
 	if err != nil {
 		return err
 	}
-	_, err = tx.ExecContext(ctx, "INSERT INTO settings(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value", key, string(data))
+	err = upsert(ctx, tx, key, string(data))
 	return err
 }
 func getJSON(ctx context.Context, tx *sql.Tx, key string, dest any) error {
 	var data string
-	if err := tx.QueryRowContext(ctx, "SELECT value FROM settings WHERE key=?", key).Scan(&data); err != nil {
+	if err := tx.QueryRowContext(ctx, "SELECT value FROM "+tableFor(key)+" WHERE key=?", key).Scan(&data); err != nil {
 		return err
 	}
 	return json.Unmarshal([]byte(data), dest)
@@ -55,6 +55,9 @@ func remember(ctx context.Context, tx *sql.Tx, id int64, files []PublishedFile) 
 		if i == 0 {
 			for _, owner := range prev.Owners {
 				if err = detach(ctx, tx, owner); err != nil {
+					return err
+				}
+				if _, err = tx.ExecContext(ctx, "UPDATE media_records SET target_path=NULL,error_msg='已由同名新版替换' WHERE id=?", owner); err != nil {
 					return err
 				}
 			}
@@ -96,13 +99,13 @@ func detach(ctx context.Context, tx *sql.Tx, id int64) error {
 		if len(f.Owners) > 0 {
 			err = setJSON(ctx, tx, fileKey(f.Path), f)
 		} else {
-			_, err = tx.ExecContext(ctx, "DELETE FROM settings WHERE key=?", fileKey(f.Path))
+			_, err = tx.ExecContext(ctx, "DELETE FROM file_owners WHERE key=?", fileKey(f.Path))
 		}
 		if err != nil {
 			return err
 		}
 	}
-	_, err = tx.ExecContext(ctx, "DELETE FROM settings WHERE key=?", manifestKey(id))
+	_, err = tx.ExecContext(ctx, "DELETE FROM published_files WHERE key=?", manifestKey(id))
 	return err
 }
 
@@ -116,13 +119,13 @@ func (s *Store) Files(ctx context.Context, id int64) (files []PublishedFile, err
 }
 
 func (s *Store) Forget(ctx context.Context, id int64, target string) error {
-	return s.transaction(ctx, func(tx *sql.Tx) error {
+	return s.fileTransaction(ctx, id, RemoveFiles, func(tx *sql.Tx) error {
 		if err := detach(ctx, tx, id); err != nil {
 			return err
 		}
 		// Suppress the exact fingerprint on fallback scans. An explicit webhook
 		// may discover it again, as may any new version with a different size.
-		if _, err := tx.ExecContext(ctx, `INSERT OR REPLACE INTO settings(key,value) SELECT 'undone:'||fingerprint,'1' FROM media_records WHERE id=?`, id); err != nil {
+		if _, err := tx.ExecContext(ctx, `INSERT OR REPLACE INTO scan_exclusions(key,value) SELECT 'undone:'||fingerprint,'1' FROM media_records WHERE id=?`, id); err != nil {
 			return err
 		}
 		result, err := tx.ExecContext(ctx, "DELETE FROM media_records WHERE id=? AND status=? AND target_path=?", id, Completed, target)

@@ -20,6 +20,7 @@ import (
 	"strings"
 	"time"
 
+	"mediaflow/internal/cache"
 	"mediaflow/internal/config"
 	"mediaflow/internal/parser"
 )
@@ -27,6 +28,7 @@ import (
 var ErrManualReview = errors.New("manual review required")
 
 type Client struct {
+	globalNames                map[string]string
 	fallbacks                  []string
 	seriesMemory               bool
 	bangumiAliases             bool
@@ -79,6 +81,12 @@ func NewLookup(cfg config.Config) (*Client, error) {
 		key: key, tempDir: os.TempDir(), replacements: maps.Clone(cfg.Replacements),
 		http: &http.Client{Transport: transport, Timeout: 25 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }},
 	}
+	index, err := cfg.AliasIndex()
+	if err != nil {
+		return nil, err
+	}
+	c.globalNames = index
+	c.cache.disk = cache.New(cfg)
 	if cfg.Destination() != "" {
 		var err error
 		c.destination, err = cfg.LibraryRoot()

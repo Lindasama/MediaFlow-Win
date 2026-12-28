@@ -23,12 +23,13 @@ import (
 const DebounceWindow = 8 * time.Second
 
 type Client struct {
+	OnBatch                       func(int, error)
 	endpoint, token, root, prefix string
 	http                          *http.Client
 	window                        time.Duration
 	mu                            sync.Mutex
 	pending                       map[string]string
-	last                          time.Time
+	first, last                   time.Time
 	wake                          chan struct{}
 	closed                        bool
 }
@@ -81,8 +82,11 @@ func (c *Client) Enqueue(library string) error {
 	if c.closed {
 		return errors.New("Emby queue closed")
 	}
-	c.pending[strings.ToLower(mapped)] = mapped
 	c.last = time.Now()
+	if len(c.pending) == 0 {
+		c.first = c.last
+	}
+	c.pending[strings.ToLower(mapped)] = mapped
 	select {
 	case c.wake <- struct{}{}:
 	default:
@@ -141,6 +145,9 @@ func (c *Client) Run(ctx context.Context) error {
 			flush, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 			defer cancel()
 			_, err := c.send(flush, active)
+			if c.OnBatch != nil {
+				c.OnBatch(len(active), err)
+			}
 			return err
 		}
 		if len(active) == 0 {
@@ -153,6 +160,10 @@ func (c *Client) Run(ctx context.Context) error {
 				continue
 			}
 			next = c.last.Add(c.window)
+			// Continuous downloads must not postpone the oldest directory forever.
+			if limit := c.first.Add(2 * c.window); limit.Before(next) {
+				next = limit
+			}
 		}
 		if wait := time.Until(next); wait > 0 {
 			c.mu.Unlock()
@@ -175,6 +186,9 @@ func (c *Client) Run(ctx context.Context) error {
 		retry, err := c.send(context.WithoutCancel(ctx), active)
 		if err != nil && ctx.Err() != nil {
 			continue
+		}
+		if c.OnBatch != nil && (err == nil || !retry || attempt >= 3) {
+			c.OnBatch(len(active), err)
 		}
 		if err != nil {
 			log.Printf("Emby batch (%d directories): %v", len(active), err)

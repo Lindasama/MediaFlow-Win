@@ -21,7 +21,7 @@ func (s *Scheduler) attempt(ctx context.Context, j *job) time.Time {
 	id := j.task.ID
 	s.update(id, transfer.Progress{Status: database.Detected})
 	published, err := s.process(ctx, j)
-	if err == nil || errors.Is(err, tmdb.ErrManualReview) || errors.Is(err, sql.ErrNoRows) && !published {
+	if err == nil || errors.Is(err, tmdb.ErrManualReview) || errors.Is(err, transfer.ErrConflict) || errors.Is(err, sql.ErrNoRows) && !published {
 		return time.Time{}
 	}
 	if errors.Is(err, errWriting) {
@@ -40,7 +40,7 @@ func (s *Scheduler) attempt(ctx context.Context, j *job) time.Time {
 		delay = s.base
 	case errors.Is(err, transfer.ErrBusy):
 		delay = transfer.RetryDelay
-	case errors.Is(err, errChanged), errors.Is(err, os.ErrExist), errors.Is(err, os.ErrPermission):
+	case errors.Is(err, errChanged), errors.Is(err, os.ErrExist), errors.Is(err, os.ErrPermission), errors.Is(err, transfer.ErrRecovery):
 	case errors.As(err, &api) && api.Status >= 400 && api.Status < 500 && api.Status != 429 && api.Status != 408:
 	case j.failures < maxRetries:
 		delay = s.base << j.failures

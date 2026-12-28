@@ -11,7 +11,6 @@ import (
 	"strconv"
 
 	"mediaflow/internal/parser"
-	_ "modernc.org/sqlite"
 )
 
 type Status string
@@ -32,7 +31,10 @@ type Source struct {
 	Category string
 }
 
-type Store struct{ db *sql.DB }
+type Store struct {
+	db           *sql.DB
+	legacySeries map[string][]string // immutable after Open, values rechecked in the transaction
+}
 
 const schema = `
 CREATE TABLE IF NOT EXISTS media_records (
@@ -55,10 +57,14 @@ CREATE TABLE IF NOT EXISTS media_records (
  updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 CREATE INDEX IF NOT EXISTS media_queue ON media_records(status,id);
+CREATE INDEX IF NOT EXISTS media_size ON media_records(file_size);
 CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT);
 `
 
 func Open(ctx context.Context, path string) (*Store, error) {
+	if collationErr != nil {
+		return nil, fmt.Errorf("register media sorting: %w", collationErr)
+	}
 	native, err := parser.AppFile(path)
 	if err != nil {
 		return nil, err
@@ -69,7 +75,7 @@ func Open(ctx context.Context, path string) (*Store, error) {
 		return nil, err
 	}
 	db.SetMaxOpenConns(1)
-	if _, err = db.ExecContext(ctx, schema); err != nil {
+	if _, err = db.ExecContext(ctx, schema+eventSchema); err != nil {
 		return nil, errors.Join(err, db.Close())
 	}
 	s := &Store{db: db}
@@ -101,6 +107,12 @@ UPDATE media_records SET metadata_id=tmdb_id WHERE tmdb_id IS NOT NULL`); e != n
  WHERE status='COMPLETED' AND media_type='tv'`); err != nil {
 		return nil, errors.Join(err, db.Close())
 	}
+	if err = s.transaction(ctx, func(tx *sql.Tx) error { return initStorage(ctx, tx) }); err != nil {
+		return nil, errors.Join(err, db.Close())
+	}
+	if err = s.indexLegacySeries(ctx); err != nil {
+		return nil, errors.Join(err, db.Close())
+	}
 	return s, nil
 }
 
@@ -123,7 +135,7 @@ func (s *Store) SaveSettings(ctx context.Context, values map[string]string) erro
 			if key == "" {
 				return errors.New("empty setting key")
 			}
-			if _, err := tx.ExecContext(ctx, "INSERT INTO settings(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value", key, value); err != nil {
+			if err := upsert(ctx, tx, key, value); err != nil {
 				return err
 			}
 		}
@@ -133,18 +145,29 @@ func (s *Store) SaveSettings(ctx context.Context, values map[string]string) erro
 
 func (s *Store) Setting(ctx context.Context, key string) (string, error) {
 	var v string
-	err := s.db.QueryRowContext(ctx, "SELECT value FROM settings WHERE key=?", key).Scan(&v)
+	err := s.db.QueryRowContext(ctx, "SELECT value FROM "+tableFor(key)+" WHERE key=?", key).Scan(&v)
 	return v, err
 }
 
 // Discover commits the entire batch or none. Duplicate notifications must never
 // rewind running, completed, or pending manual tasks.
 func (s *Store) Discover(ctx context.Context, files []Source) (int64, error) {
-	return s.discover(ctx, files, false)
+	return s.discover(ctx, files, false, false)
 }
 
 func (s *Store) DiscoverScan(ctx context.Context, files []Source) (int64, error) {
-	return s.discover(ctx, files, true)
+	return s.discover(ctx, files, true, false)
+}
+
+var ErrSelectionChanged = errors.New("所选文件已入队或已被排除，请重新扫描")
+
+// DiscoverSelection rechecks every exclusion in the insertion transaction.
+// A concurrent automatic scan must not leave a half-accepted selection.
+func (s *Store) DiscoverSelection(ctx context.Context, files []Source) (int64, error) {
+	if len(files) == 0 {
+		return 0, errors.New("请先选择候选文件")
+	}
+	return s.discover(ctx, files, true, true)
 }
 
 func (f Source) fingerprint() string {
@@ -152,23 +175,34 @@ func (f Source) fingerprint() string {
 }
 
 func (s *Store) ScanReason(ctx context.Context, file Source) (string, error) {
+	path, err := parser.Absolute(file.Path)
+	if err != nil {
+		return "", err
+	}
+	if file.Size < 0 {
+		return "", errors.New("negative file size")
+	}
+	file.Path = path
 	var reason string
-	err := s.db.QueryRowContext(ctx, `SELECT CASE
-		WHEN EXISTS(SELECT 1 FROM media_records WHERE fingerprint=?1) THEN '已有任务或入库记录'
-		WHEN EXISTS(SELECT 1 FROM settings WHERE key='dismissed:'||?1) THEN '已删除的待确认任务'
-		WHEN EXISTS(SELECT 1 FROM settings WHERE key='undone:'||?1) THEN '已回滚'
-		ELSE '' END`, file.fingerprint()).Scan(&reason)
+	err = s.db.QueryRowContext(ctx, `SELECT CASE
+		WHEN EXISTS(SELECT 1 FROM media_records WHERE file_size=?2 AND fingerprint=?1 COLLATE media_path) THEN '已有任务或入库记录'
+		WHEN EXISTS(SELECT 1 FROM scan_exclusions WHERE key GLOB 'dismissed:*' AND key=('dismissed:'||?1) COLLATE media_path) THEN '已删除的待确认任务'
+		WHEN EXISTS(SELECT 1 FROM scan_exclusions WHERE key GLOB 'undone:*' AND key=('undone:'||?1) COLLATE media_path) THEN '已回滚'
+		ELSE '' END`, file.fingerprint(), file.Size).Scan(&reason)
 	return reason, err
 }
 
-func (s *Store) discover(ctx context.Context, files []Source, scan bool) (int64, error) {
+func (s *Store) discover(ctx context.Context, files []Source, scan, strict bool) (int64, error) {
 	if len(files) == 0 {
 		return 0, nil
 	}
 	var count int64
 	err := s.transaction(ctx, func(tx *sql.Tx) (err error) {
 		stmt, err := tx.PrepareContext(ctx, `INSERT INTO media_records(fingerprint,source_path,file_size,status,source_category)
-			SELECT ?,?,?,?,? WHERE NOT EXISTS (SELECT 1 FROM settings WHERE key=? OR (? AND key=?))
+			SELECT ?1,?2,?3,?4,?5
+			WHERE NOT EXISTS (SELECT 1 FROM media_records WHERE file_size=?3 AND fingerprint=?1 COLLATE media_path)
+			AND NOT EXISTS (SELECT 1 FROM scan_exclusions WHERE key GLOB 'dismissed:*' AND key=?6 COLLATE media_path)
+			AND NOT (?7 AND EXISTS(SELECT 1 FROM scan_exclusions WHERE key GLOB 'undone:*' AND key=?8 COLLATE media_path))
 			ON CONFLICT(fingerprint) DO NOTHING`)
 		if err != nil {
 			return err
@@ -191,6 +225,9 @@ func (s *Store) discover(ctx context.Context, files []Source, scan bool) (int64,
 			n, err := result.RowsAffected()
 			if err != nil {
 				return err
+			}
+			if strict && n != 1 {
+				return ErrSelectionChanged
 			}
 			count += n
 		}
@@ -222,7 +259,10 @@ func (s *Store) Dismiss(ctx context.Context, ids []int64) error {
 			if err != nil {
 				return err
 			}
-			if _, err := tx.ExecContext(ctx, "INSERT OR REPLACE INTO settings(key,value) VALUES(?, '1')", "dismissed:"+fp); err != nil {
+			if _, err := tx.ExecContext(ctx, "INSERT OR REPLACE INTO scan_exclusions(key,value) VALUES(?, '1')", "dismissed:"+fp); err != nil {
+				return err
+			}
+			if _, err := tx.ExecContext(ctx, "DELETE FROM settings WHERE key='mapped:v1:'||?", id); err != nil {
 				return err
 			}
 		}
@@ -233,8 +273,8 @@ func (s *Store) Dismiss(ctx context.Context, ids []int64) error {
 var next = map[Status][]Status{
 	Detected:     {Scraping, Failed},
 	Scraping:     {Transferring, ManualReview, Failed},
-	Transferring: {Verifying, Failed},
-	Verifying:    {Completed, Failed},
+	Transferring: {Verifying, ManualReview, Failed},
+	Verifying:    {Completed, ManualReview, Failed},
 	ManualReview: {Scraping},
 	Failed:       {Detected},
 }
@@ -247,7 +287,11 @@ func (s *Store) Transition(ctx context.Context, id int64, from, to Status, messa
 	if to != Failed && to != ManualReview {
 		message = ""
 	}
-	result, err := s.db.ExecContext(ctx, "UPDATE media_records SET status=?,error_msg=NULLIF(?,''),updated_at=CURRENT_TIMESTAMP WHERE id=? AND status=?", to, message, id, from)
+	query := "UPDATE media_records SET status=?,error_msg=NULLIF(?,''),updated_at=CURRENT_TIMESTAMP WHERE id=? AND status=?"
+	if from == Failed && to == Detected {
+		query += " AND NOT EXISTS(SELECT 1 FROM file_operations WHERE key='fileop:v1:'||media_records.id)"
+	}
+	result, err := s.db.ExecContext(ctx, query, to, message, id, from)
 	if err != nil {
 		return err
 	}

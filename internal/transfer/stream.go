@@ -78,7 +78,7 @@ func (w countedWriter) Write(p []byte) (int, error) {
 	return n, err
 }
 
-func (i *item) copyPart(ctx context.Context, buf []byte, m *meter) (err error) {
+func (i *item) copyPart(ctx context.Context, buf []byte, m *meter, txn *fileTxn) (err error) {
 	if err = ctx.Err(); err != nil {
 		return err
 	}
@@ -98,7 +98,9 @@ func (i *item) copyPart(ctx context.Context, buf []byte, m *meter) (err error) {
 	if err != nil {
 		return err
 	}
-	i.staged = true
+	if err = txn.stage(ctx, dst); err != nil {
+		return errors.Join(err, dst.Close(), removeOwned(i.target+".part"))
+	}
 	defer func() { err = errors.Join(err, dst.Close()) }()
 	n, err := io.CopyBuffer(countedWriter{ctx, dst, m}, io.LimitReader(src, i.info.Size()), buf)
 	if err != nil {

@@ -3,6 +3,7 @@ package qbittorrent
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -122,6 +123,12 @@ func locate(content, root, name string, single bool) (string, error) {
 }
 
 func completedFiles(ctx context.Context, content, root string, entries []torrentFile) ([]database.Source, error) {
+	return verifiedFiles(ctx, content, root, entries, false)
+}
+
+// Missing or incomplete individual videos do not invalidate their siblings.
+// Unsafe paths, unexpected file types and cancellation reject the whole torrent.
+func verifiedFiles(ctx context.Context, content, root string, entries []torrentFile, strict bool) ([]database.Source, error) {
 	native, err := parser.ReadPath(content)
 	if err != nil {
 		return nil, err
@@ -131,6 +138,14 @@ func completedFiles(ctx context.Context, content, root string, entries []torrent
 		return nil, err
 	}
 	var files []database.Source
+	var warnings error
+	skipped := 0
+	warn := func(name, reason string) {
+		skipped++
+		if skipped <= 5 {
+			warnings = errors.Join(warnings, fmt.Errorf("%s · %s", name, reason))
+		}
+	}
 	for _, entry := range entries {
 		if err = ctx.Err(); err != nil {
 			return nil, err
@@ -146,17 +161,39 @@ func completedFiles(ctx context.Context, content, root string, entries []torrent
 			continue
 		}
 		native, err := parser.ReadPath(path)
+		if errors.Is(err, os.ErrNotExist) {
+			warn(entry.Name, "文件不存在")
+			continue
+		}
 		if err != nil {
 			return nil, err
 		}
 		stat, err := os.Stat(native)
+		if errors.Is(err, os.ErrNotExist) {
+			warn(entry.Name, "文件不存在")
+			continue
+		}
 		if err != nil {
 			return nil, err
 		}
-		if !stat.Mode().IsRegular() || stat.Size() <= 0 || (entry.Size != nil && stat.Size() != *entry.Size) {
-			return nil, errors.New("completed torrent file size or type mismatch")
+		if !stat.Mode().IsRegular() {
+			return nil, fmt.Errorf("%s 不是普通视频文件", entry.Name)
+		}
+		if strict && (entry.Priority == nil || entry.Size == nil || *entry.Size <= 0) {
+			warn(entry.Name, "WebUI 缺少有效文件大小或优先级")
+			continue
+		}
+		if stat.Size() <= 0 || (entry.Size != nil && stat.Size() != *entry.Size) {
+			warn(entry.Name, "文件为空或大小与下载记录不符")
+			continue
 		}
 		files = append(files, database.Source{Path: path, Size: stat.Size()})
 	}
-	return files, nil
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	if skipped > 5 {
+		warnings = errors.Join(warnings, fmt.Errorf("另有 %d 个异常文件", skipped-5))
+	}
+	return files, warnings
 }

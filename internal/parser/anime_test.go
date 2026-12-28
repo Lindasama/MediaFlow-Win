@@ -25,6 +25,35 @@ func TestSimplifiedTitle(t *testing.T) {
 	}
 }
 
+func TestEpisodeConflictsAndLongSeries(t *testing.T) {
+	for _, name := range []string{"星旅 OVA01 [02].mkv", "星旅 第二季 S01E02.mkv", "星旅 第2季 第3话 第1季 第3话.mkv"} {
+		if _, err := ParseAnimeFilename(name, nil); !errors.Is(err, ErrAmbiguous) {
+			t.Errorf("%s should be ambiguous, got %v", name, err)
+		}
+	}
+	for name, number := range map[string]int{"星旅 2026 - 01 [1080p].mkv": 1, "[星旅][1102][1080p].mkv": 1102} {
+		if f, err := ParseAnimeFilename(name, nil); err != nil || f.Title != "星旅" || f.Episode != number {
+			t.Errorf("%s: %+v %v", name, f, err)
+		}
+	}
+	for _, name := range []string{"星旅 第2季 第03话 第04话.mkv", "星旅 S01E02 [03].mkv", "星旅 第一季 第1话 第2话.mkv", "星旅 第02集 EP03.mkv", "星旅 - 1101-1102.mkv", "星旅 E1101.5.mp4"} {
+		if f, err := ParseAnimeFilename(name, nil); !errors.Is(err, ErrAmbiguous) {
+			t.Errorf("expected review for %s: %+v %v", name, f, err)
+		}
+	}
+	for name, number := range map[string]int{"名侦探柯南 - 1101 [1080p].mp4": 1101, "柯南 [1101][1920x1080].mkv": 1101, "柯南 E1080.mkv": 1080, "柯南 EP2026.mp4": 2026, "柯南 - 1023v2 [1080p].mkv": 1023, "星旅 S01E02 [02].mkv": 2, "星旅 [2026] [02] [1080p].mkv": 2} {
+		f, err := ParseAnimeFilename(name, nil)
+		if err != nil || f.MediaType != "tv" || f.Episode != number {
+			t.Errorf("%s: %+v %v", name, f, err)
+		}
+	}
+	for _, name := range []string{"星旅 - 2026 [1080p].mkv", "星旅 [2026][1080p].mp4", "星旅 [2160].mp4", "星旅 1080p.mkv"} {
+		if f, err := ParseAnimeFilename(name, nil); err != nil || f.MediaType != "movie" {
+			t.Errorf("%s: %+v %v", name, f, err)
+		}
+	}
+}
+
 func TestAnimeDirectoryHints(t *testing.T) {
 	file := `[ANi] 星旅 第二季 - S02E12 [1080p].mp4`
 	for dir, id := range map[string]int{

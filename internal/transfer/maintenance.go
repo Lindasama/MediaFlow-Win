@@ -9,6 +9,7 @@ import (
 	"sort"
 	"strings"
 
+	"mediaflow/internal/config"
 	"mediaflow/internal/database"
 	"mediaflow/internal/parser"
 	"mediaflow/internal/tmdb"
@@ -22,8 +23,15 @@ type publication struct {
 }
 
 func (e *Engine) publication(r database.Record) (publication, bool) {
+	if !r.Undo {
+		return publication{}, false
+	}
+	return e.animeEdition(r)
+}
+
+func (e *Engine) animeEdition(r database.Record) (publication, bool) {
 	lib, err := e.library(r)
-	if err != nil || r.Season <= 0 || r.Episode <= 0 || r.MetadataID <= 0 || !r.Undo || r.MediaType != "tv" {
+	if err != nil || r.Season <= 0 || r.Episode <= 0 || r.MetadataID <= 0 || r.MediaType != "tv" {
 		return publication{}, false
 	}
 	for _, group := range []string{"Serial", "WEBrip", "BDrip"} {
@@ -34,15 +42,10 @@ func (e *Engine) publication(r database.Record) (publication, bool) {
 	return publication{}, false
 }
 
-// Maintain runs after a publication and on a timer. A zero key selects the
-// whole current library. Network lookups never hold publication locks.
-func (e *Engine) Maintain(ctx context.Context, db *database.Store, key database.SeasonKey, lookup SeasonLookup, refresh func(string)) error {
-	if (!e.archive && !e.upgrade) || e.layout == "legacy" || e.layout == "" {
-		return nil
-	}
+func (e *Engine) seasonGroups(ctx context.Context, db *database.Store, key database.SeasonKey) (map[database.SeasonKey][]publication, error) {
 	records, err := db.PublishedEpisodes(ctx, key)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	groups := map[database.SeasonKey][]publication{}
 	for _, r := range records {
@@ -51,34 +54,123 @@ func (e *Engine) Maintain(ctx context.Context, db *database.Store, key database.
 			groups[k] = append(groups[k], p)
 		}
 	}
-	var failures error
+	return groups, nil
+}
+
+// A single-key publication supplies a broadcast snapshot from the scrape.
+// Timed passes only query providers when auto-archive needs a decision.
+func (e *Engine) Maintain(ctx context.Context, db *database.Store, key database.SeasonKey, lookup SeasonLookup, refresh func(string)) error {
+	var cleanup error
+	if key.ID == 0 && e.retention > 0 && e.layout != "" && e.layout != "legacy" {
+		cleanup = e.expireEditions(ctx, db, refresh)
+	}
+	if e.layout == "legacy" || e.layout == "" || key.ID == 0 && !e.archive && !e.upgrade {
+		return cleanup
+	}
+	groups, err := e.seasonGroups(ctx, db, key)
+	if err != nil {
+		return err
+	}
+	failures := cleanup
 	for k, items := range groups {
 		if ctx.Err() != nil {
 			return errors.Join(failures, ctx.Err())
 		}
-		serial, bd, lower := false, false, false
-		for _, p := range items {
-			serial = serial || p.group == "Serial"
-			bd = bd || p.group == "BDrip"
-			lower = lower || p.group != "BDrip"
-		}
-		count := 0
-		if e.archive && serial {
-			b, err := lookup(ctx, k.Provider, k.ID, k.Season)
-			if err != nil {
-				failures = errors.Join(failures, fmt.Errorf("%s S%02d 放送状态: %w", items[0].r.Title, k.Season, err))
-			} else if (b.Ended && !b.Airing || k.Provider == "tmdb" && b.FinalePending) && b.Count > 0 && b.Count <= 9999 && b.Count <= len(items) {
-				count = b.Count
-			}
-		}
-		if count == 0 && !(e.upgrade && bd && lower) {
-			continue
-		}
-		if err := e.maintainSeason(ctx, db, k, items, count, refresh); err != nil {
+		if err := e.checkSeason(ctx, db, k, items, lookup, refresh, key.ID > 0, nil); err != nil {
 			failures = errors.Join(failures, fmt.Errorf("%s S%02d: %w", items[0].r.Title, k.Season, err))
 		}
 	}
 	return failures
+}
+
+func finished(provider string, b tmdb.Broadcast) bool {
+	return b.Count > 0 && b.Count <= 9999 && (b.Ended && !b.Airing || provider == "tmdb" && b.FinalePending)
+}
+
+// Manual rechecks have a pause callback. They inspect every receipt even
+// when automation is disabled. No network request holds a publication lock.
+func (e *Engine) checkSeason(ctx context.Context, db *database.Store, k database.SeasonKey, items []publication, lookup SeasonLookup, refresh func(string), probe bool, paused func() bool) error {
+	serial, bd, lower := false, false, false
+	for _, p := range items {
+		serial = serial || p.group == "Serial"
+		bd = bd || p.group == "BDrip"
+		lower = lower || p.group != "BDrip"
+	}
+	upgrade := e.upgrade && bd && lower
+	query := probe || e.archive && serial
+	problem := duplicateEditions(items)
+	if !query && !upgrade && problem == nil {
+		return nil
+	}
+	var broadcast tmdb.Broadcast
+	var failures error
+	if query {
+		if lookup == nil {
+			return errors.New("缺少放送状态查询服务")
+		}
+		b, err := lookup(ctx, k.Provider, k.ID, k.Season)
+		if err != nil {
+			failures = fmt.Errorf("放送状态查询失败: %w", err)
+		} else {
+			broadcast = b
+		}
+	}
+	if ctx.Err() != nil {
+		return ctx.Err()
+	}
+	if paused != nil && problem == nil {
+		for i := range items {
+			if _, err := e.verifyPublication(ctx, db, &items[i]); err != nil {
+				problem = fmt.Errorf("E%02d 文件核验失败: %w", items[i].r.Episode, err)
+				break
+			}
+		}
+	}
+	count := 0
+	if e.archive && serial && finished(k.Provider, broadcast) && broadcast.Count <= len(items) {
+		count = broadcast.Count
+	}
+	if problem == nil && (count > 0 || upgrade) && (paused == nil || !paused()) {
+		if refresh == nil {
+			return errors.New("缺少媒体库刷新回调")
+		}
+		problem = e.maintainSeason(ctx, db, k, items, count, refresh)
+	}
+	failures = errors.Join(failures, problem)
+	if ctx.Err() != nil {
+		return errors.Join(failures, ctx.Err())
+	}
+	if query || problem != nil || upgrade {
+		if err := e.saveCheck(ctx, db, k, broadcast, query, failures); err != nil {
+			return errors.Join(failures, err)
+		}
+		if query && len(items) > 0 && finished(k.Provider, broadcast) {
+			season := e.describe(k, items, seasonCheck{Broadcast: broadcast}, false)
+			if len(season.Missing) > 0 {
+				db.Notify("缺集", "warning", fmt.Sprintf("%s S%02d · 缺少 %d 集，前几集为 %v", season.Title, k.Season, len(season.Missing), season.Missing[:min(len(season.Missing), 12)]))
+			}
+		}
+	}
+	return failures
+}
+
+// Check the entire season before retiring even one older release.
+func duplicateEditions(items []publication) error {
+	type edition struct {
+		episode int
+		disc    bool
+	}
+	seen := make(map[edition]string)
+	var conflicts error
+	for _, p := range items {
+		k := edition{p.r.Episode, p.group == "BDrip"}
+		if path, ok := seen[k]; ok {
+			conflicts = errors.Join(conflicts, fmt.Errorf("%w: E%02d 存在多个版本 %s 和 %s，请在历史记录中回滚不保留的版本，系统将自动复查", ErrConflict, k.episode, path, p.r.Target))
+		} else {
+			seen[k] = p.r.Target
+		}
+	}
+	return conflicts
 }
 
 // Acquire the same two locks in the same order as TransferRecord and Undo.
@@ -165,7 +257,15 @@ func (e *Engine) maintainSeason(ctx context.Context, db *database.Store, key dat
 				web = append(web, p)
 			}
 		}
-		if e.upgrade && len(discs) == 1 && len(web) == 1 {
+		auto := e.upgrade && len(discs) == 1 && len(web) == 1 && config.ConfirmedDisc(discs[0].r.Source, discs[0].r.Category)
+		if auto {
+			keep, err := e.keepBoth(ctx, db, web[0].r)
+			if err != nil {
+				return errors.Join(failures, err)
+			}
+			auto = !keep
+		}
+		if auto {
 			old, newBD := web[0], discs[0]
 			if err := e.retire(ctx, db, &old, &newBD); err != nil {
 				failures = errors.Join(failures, fmt.Errorf("E%02d 蓝光洗版: %w", ep, err))
@@ -177,10 +277,6 @@ func (e *Engine) maintainSeason(ctx context.Context, db *database.Store, key dat
 			versions = discs
 			byEpisode[ep] = discs
 			web = nil
-		}
-		if len(web) > 1 || len(discs) > 1 {
-			covered = false
-			continue
 		}
 		for _, p := range versions {
 			if p.group == "Serial" {
@@ -220,7 +316,7 @@ func checkStamp(f database.PublishedFile, protected os.FileInfo) (string, error)
 	return path, nil
 }
 
-func (e *Engine) verifyPublication(ctx context.Context, db *database.Store, p *publication) (os.FileInfo, error) {
+func (e *Engine) sourceGuard(p *publication) (os.FileInfo, error) {
 	r := p.r
 	src, err := parser.Absolute(r.Source)
 	if err != nil {
@@ -235,6 +331,15 @@ func (e *Engine) verifyPublication(ctx context.Context, db *database.Store, p *p
 		protected, err = os.Stat(parent)
 	}
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return nil, err
+	}
+	return protected, nil
+}
+
+func (e *Engine) verifyPublication(ctx context.Context, db *database.Store, p *publication) (os.FileInfo, error) {
+	r := p.r
+	protected, err := e.sourceGuard(p)
+	if err != nil {
 		return nil, err
 	}
 	files, err := db.Files(ctx, r.ID)
@@ -253,6 +358,13 @@ func (e *Engine) verifyPublication(ctx context.Context, db *database.Store, p *p
 			return nil, err
 		}
 	}
+	planned := make(map[string]bool, len(files))
+	for _, f := range files {
+		planned[strings.ToLower(f.Path)] = true
+	}
+	if err := checkTargetSubtitles(ctx, r.Target, planned); err != nil {
+		return nil, err
+	}
 	p.files = files
 	return protected, nil
 }
@@ -261,13 +373,33 @@ func (e *Engine) retire(ctx context.Context, db *database.Store, old, bd *public
 	if _, err := e.verifyPublication(ctx, db, bd); err != nil {
 		return err
 	}
-	if _, err := e.verifyPublication(ctx, db, old); err != nil {
+	protected, err := e.verifyPublication(ctx, db, old)
+	if err != nil {
 		return err
 	}
-	return e.removeBundle(ctx, old.r, old.lib, old.files, func() error {
-		if _, err := checkStamp(bd.files[0], nil); err != nil {
-			return err
+	if err = checkSubtitleCoverage(old, bd); err != nil {
+		return err
+	}
+	return e.stash(ctx, db, old, bd, protected, "")
+}
+
+// Never automatically discard the only copy of an external subtitle.
+func checkSubtitleCoverage(old, bd *publication) error {
+	suffixes := func(p *publication) map[string]string {
+		stem := strings.TrimSuffix(filepath.Base(p.r.Target), filepath.Ext(p.r.Target))
+		out := make(map[string]string)
+		for _, f := range p.files {
+			if suffix, ok := subtitleSuffix(stem, filepath.Base(f.Path)); ok {
+				out[strings.ToLower(suffix)] = f.Path
+			}
 		}
-		return db.ChangePublications(ctx, []database.PublicationChange{{Record: old.r, Before: old.files}})
-	})
+		return out
+	}
+	next := suffixes(bd)
+	for suffix, path := range suffixes(old) {
+		if next[suffix] == "" {
+			return fmt.Errorf("%w: 替代版缺少原外挂字幕 %s，请核对两个版本", ErrConflict, path)
+		}
+	}
+	return nil
 }

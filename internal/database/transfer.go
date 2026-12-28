@@ -36,7 +36,7 @@ func (s *Store) CompleteTransfer(ctx context.Context, id int64, target string, f
 	if err != nil {
 		return err
 	}
-	return s.transaction(ctx, func(tx *sql.Tx) error {
+	return s.fileTransaction(ctx, id, PublishFiles, func(tx *sql.Tx) error {
 		result, err := tx.ExecContext(ctx, `UPDATE media_records SET target_path=?,status=?,error_msg=NULL,updated_at=CURRENT_TIMESTAMP
  WHERE id=? AND status=?`, path, Completed, id, Verifying)
 		if err != nil {

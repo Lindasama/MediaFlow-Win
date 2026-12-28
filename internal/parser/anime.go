@@ -11,7 +11,7 @@ import (
 
 var (
 	animePunctuation = strings.NewReplacer("【", "[", "】", "]", "［", "[", "］", "]", "（", "(", "）", ")", "／", " / ", "｜", " / ", "–", "-", "—", "-", "～", "~", "　", " ")
-	episodeBracket   = regexp.MustCompile(`(?i)^\[\s*(?:ep?\s*)?\d{1,3}(?:v\d+)?\s*\]`)
+	episodeBracket   = regexp.MustCompile(`(?i)^\[\s*(?:ep?\s*)?\d{1,4}(?:v\d+)?\s*\]`)
 	episodeNumber    = regexp.MustCompile(`(?i)^(?:ep?\s*)?\d{1,3}(?:v\d+)?$`)
 	releaseTag       = regexp.MustCompile(`(?i)^(?:\d{3,4}x\d{3,4}|[a-f0-9]{8}|简体|繁体|简繁|繁简|簡繁|繁簡|简中|繁中|双语|雙語|字幕|内嵌|內嵌|CH[ST]|GB|BIG5|SUBS?|MULTI|AAC|FLAC|OPUS|BDRIP|WEB[- ]?RIP|END|完结|完結)(?:\b|$|[\p{Han}])`)
 	animeBrackets    = regexp.MustCompile(`\[[^\[\]]+\]`)
@@ -20,10 +20,10 @@ var (
 	seasonMarker     = regexp.MustCompile(`(?i)(?:\b(?:season|s)[ .-]*(\d{1,3})\b|第(\d{1,3})[季期]|\b(\d{1,3})(?:st|nd|rd|th) +season\b)`)
 	specialMarker    = regexp.MustCompile(`(?i)(?:\b(ova|oad|specials?|sp)\b|\b(ova|oad|specials?|sp)(\d{1,4})\b|(特典|番外篇?|特别篇|特別篇))`)
 	specialNumber    = regexp.MustCompile(`(?i)^[\s.\[\]#-]*(?:ep?|第)?\s*(\d{1,3})(?:v\d+)?(?:$|[^0-9a-z])`)
-	animeEpisode     = regexp.MustCompile(`(?i)(?:\[\s*(?:ep?[. ]*)?|\s+-\s*|\bep(?:isode)?[. -]*|\be[. ]*|#)(\d{1,3})(?:v[1-9]\d*)?(?:$|[\s\].(]|end\b)`)
+	animeEpisode     = regexp.MustCompile(`(?i)(?:\[\s*(?:ep?[. ]*)?|\s+-\s*|\bep(?:isode)?[. -]*|\be[. ]*|#)(\d{1,4})(?:v[1-9]\d*)?(?:$|[\s\].(]|end\b)`)
 	bareEpisode      = regexp.MustCompile(`(?i)\s+(\d{2,3})(?:v[1-9]\d*)?\s*(?:\[\s*(?:\d{3,4}p|[a-z0-9]{8}|END|CH[ST]|BD|WEB)|$)`)
 	nonEpisode       = regexp.MustCompile(`(?i)(?:\b(?:NCOP|NCED|PV|CM|TRAILER|CREDITLESS|MENU|OP|ED)\d*\b|先行片|预告片|映像特典|总集篇|總集篇|合集|全\s*\d+\s*[集话話])`)
-	ambiguousEpisode = regexp.MustCompile(`(?i)(?:\[|第|\be(?:p)?|\s+-\s*|\bs\d{1,3}e|\b(?:ova|oad|sp|specials?)|\s)\s*\d{1,3}(?:\.\d{1,2}(?:[^a-z0-9]|$)|\s*[-+~&至]\s*(?:s\d+e|ep?|第)?\d{1,3}(?:[^0-9p]|$))`)
+	ambiguousEpisode = regexp.MustCompile(`(?i)(?:(?:\[|第|\be(?:p)?|\s+-\s*|\bs\d{1,3}e|\b(?:ova|oad|sp|specials?)|#)\s*\d{1,4}|\s\d{1,3})(?:\.\d{1,2}(?:[^a-z0-9]|$)|\s*[-+~&至]\s*(?:s\d+e|ep?|第)?\d{1,4}(?:[^0-9p]|$))`)
 	dualEpisode      = regexp.MustCompile(`(?i)(?:(?:第|\[)\d{1,3}(?:集|话|話|\])\s*(?:[-+~&至]|\[)\s*(?:第|\[)?\d{1,3}(?:[集话話\]]|$)|\d{1,3}v\d+\s*[-+~&]\s*\d{1,3})`)
 	titleSep         = regexp.MustCompile(`(?:\]\s*\[|\s*/\s*|\s+\|\s+|\s+\[|\s+\()`)
 	translatedTitle  = regexp.MustCompile(`^([^.]*[\p{Han}\p{Hiragana}\p{Katakana}][^.]*)\.([A-Za-z][a-zA-Z0-9'-]*(?:\.[A-Za-z0-9'-]+){2,})$`)
@@ -122,6 +122,73 @@ func chineseNumber(s string) (int, bool) {
 	return total + digit, total+digit <= 999
 }
 
+// A four-digit release year or unlabelled resolution is not an episode.
+// Explicit E/EP/# markers can still name episodes 1080 and 2026.
+func episodeMarkers(stem string) [][]int {
+	var matches [][]int
+	for _, m := range animeEpisode.FindAllStringSubmatchIndex(stem, -1) {
+		n := stem[m[2]:m[3]]
+		prefix := strings.ToLower(stem[m[0]:m[2]])
+		if len(n) == 4 && !strings.ContainsAny(prefix, "e#") && (yearTag.MatchString(n) || n == "1080" || n == "2160" || n == "4320" || n == "1920" || n == "3840") {
+			continue
+		}
+		matches = append(matches, m)
+	}
+	return matches
+}
+
+// Compare independent episode markers before returning the first one.
+// S01E02 and 第2话 may agree, but S01E02 [03] requires review.
+func conflictingEpisodes(stem string, markers [][]int) bool {
+	number := ""
+	compare := func(raw string) bool {
+		n := strings.TrimLeft(raw, "0")
+		if n == "" || number != "" && number != n {
+			return true
+		}
+		number = n
+		return false
+	}
+	season := ""
+	conflictingSeason := func(raw string) bool {
+		if raw == "" {
+			return false
+		}
+		normalized := "S" + strings.TrimLeft(raw, "0")
+		if season != "" && normalized != season {
+			return true
+		}
+		season = normalized
+		return false
+	}
+	for _, m := range seasonMarker.FindAllStringSubmatch(stem, -1) {
+		if conflictingSeason(m[1] + m[2] + m[3]) {
+			return true
+		}
+	}
+	for _, m := range seasonTag.FindAllStringSubmatch(stem, -1) {
+		if conflictingSeason(m[1]+m[3]) || compare(m[2]+m[4]) {
+			return true
+		}
+	}
+	for _, m := range chineseTag.FindAllStringSubmatch(stem, -1) {
+		if conflictingSeason(m[1]) || compare(m[2]) {
+			return true
+		}
+	}
+	for _, m := range extraTag.FindAllStringSubmatch(stem, -1) {
+		if compare(m[1]) {
+			return true
+		}
+	}
+	for _, m := range markers {
+		if compare(stem[m[2]:m[3]]) {
+			return true
+		}
+	}
+	return false
+}
+
 func animeStem(stem string, out *Filename) (string, error) {
 	stem = strings.Map(func(r rune) rune {
 		if r >= '０' && r <= '９' {
@@ -144,6 +211,10 @@ func animeStem(stem string, out *Filename) (string, error) {
 		return s
 	})
 	suffix := " " + strings.Join(tags, " ")
+	matches := episodeMarkers(stem)
+	if conflictingEpisodes(stem, matches) {
+		return "", fmt.Errorf("%w: 文件名包含冲突集号", ErrAmbiguous)
+	}
 	if seasonTag.MatchString(stem) {
 		if len(seasonTag.FindAllStringIndex(stem, 2)) > 1 {
 			return "", ErrAmbiguous
@@ -191,7 +262,6 @@ func animeStem(stem string, out *Filename) (string, error) {
 		}
 		return stem[:cut] + fmt.Sprintf(" S%02dE%s ", season, stem[m[4]:m[5]]) + stem[m[1]:] + suffix, nil
 	}
-	matches := animeEpisode.FindAllStringSubmatchIndex(stem, 2)
 	if len(matches) == 0 && (out.Group != "" || cut < len(stem) || len(tags) > 0) {
 		matches = bareEpisode.FindAllStringSubmatchIndex(stem, 2)
 	}

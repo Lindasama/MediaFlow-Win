@@ -11,6 +11,10 @@ import (
 
 // Save uses a sibling temporary file so notify always sees a complete document.
 func (c Config) Save(dir string) (err error) {
+	if c.Hybrid {
+		_, err = c.Commit(dir)
+		return err
+	}
 	if err = c.Validate(dir); err != nil {
 		return err
 	}

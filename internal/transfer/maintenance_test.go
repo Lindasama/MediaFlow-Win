@@ -2,6 +2,7 @@ package transfer
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -13,12 +14,13 @@ import (
 )
 
 type mediaFixture struct {
-	t         *testing.T
-	db        *database.Store
-	e         *Engine
-	in        input
-	id        int64
-	refreshed map[string]bool
+	t            *testing.T
+	db           *database.Store
+	e            *Engine
+	in           input
+	id           int64
+	refreshed    map[string]bool
+	omitSubtitle bool
 }
 
 func libraryFixture(t *testing.T) *mediaFixture {
@@ -36,7 +38,7 @@ func libraryFixture(t *testing.T) *mediaFixture {
 	return &mediaFixture{t: t, db: db, e: e, in: in, refreshed: map[string]bool{}}
 }
 
-func (x *mediaFixture) publish(season, ep int, tag string, airing bool) database.Record {
+func (x *mediaFixture) prepare(season, ep int, tag string, airing bool) (input, database.Identity) {
 	t := x.t
 	t.Helper()
 	ctx := context.Background()
@@ -50,7 +52,9 @@ func (x *mediaFixture) publish(season, ep int, tag string, airing bool) database
 	stem := fmt.Sprintf("Show.S%02dE%02d.%s", season, ep, tag)
 	in.source = filepath.Join(filepath.Dir(in.source), stem+".mkv")
 	put(t, in.source, []byte("new-video"))
-	put(t, filepath.Join(filepath.Dir(in.source), stem+".zh.srt"), []byte("subtitle"))
+	if !x.omitSubtitle {
+		put(t, filepath.Join(filepath.Dir(in.source), stem+".zh.srt"), []byte("subtitle"))
+	}
 	put(t, filepath.Join(in.stage, in.files[1]), []byte("metadata"))
 	if n, err := x.db.Discover(ctx, []database.Source{{Path: in.source, Size: 9}}); err != nil || n != 1 {
 		t.Fatal(n, err)
@@ -64,18 +68,31 @@ func (x *mediaFixture) publish(season, ep int, tag string, airing bool) database
 	if err := x.db.SaveIdentity(ctx, id, m); err != nil {
 		t.Fatal(err)
 	}
+	return in, m
+}
+
+func (x *mediaFixture) publish(season, ep int, tag string, airing bool) database.Record {
+	t := x.t
+	t.Helper()
+	ctx := context.Background()
+	in, m := x.prepare(season, ep, tag, airing)
+	id := x.id
 	if _, err := x.db.ClaimTransfer(ctx, id, in.source, m); err != nil {
 		t.Fatal(err)
 	}
-	res, err := x.e.run(ctx, in, 9, nil, func() error { return x.db.Transition(ctx, id, database.Transferring, database.Verifying, "") }, 0)
+	res, err := x.e.run(ctx, in, 9, nil, &claim{db: x.db, record: x.record(id)}, 0)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(res.manifest) != 6 {
+	want := 6
+	if x.omitSubtitle {
+		want--
+	}
+	if len(res.manifest) != want {
 		t.Fatal(res.Files)
 	}
-	if err = x.db.CompleteTransfer(ctx, id, res.Target, res.manifest...); err != nil {
-		t.Fatal(err)
+	if res.CleanupErr != nil {
+		t.Fatal(res.CleanupErr)
 	}
 	return x.record(id)
 }
@@ -96,6 +113,108 @@ func (x *mediaFixture) maintain(ended bool, count int) error {
 }
 func groupOf(r database.Record) string {
 	return filepath.Base(filepath.Dir(filepath.Dir(filepath.Dir(r.Target))))
+}
+
+func TestRevisedEditionAfterArchive(t *testing.T) {
+	x := libraryFixture(t)
+	x.e.archive = true
+	old := x.publish(1, 1, "WEB-DL", false)
+	if err := x.maintain(true, 1); err != nil {
+		t.Fatal(err)
+	}
+	archived := x.record(old.ID)
+	if groupOf(archived) != "WEBrip" {
+		t.Fatal(archived)
+	}
+	in, _ := x.prepare(1, 1, "WEB-DL.v2", false)
+	ctx := context.Background()
+	if _, err := x.e.publishRecord(ctx, x.db, x.id, in, nil, 0); !errors.Is(err, ErrConflict) || !strings.Contains(err.Error(), archived.Target) {
+		t.Fatal(err)
+	}
+	if r := x.record(x.id); r.Status != database.ManualReview {
+		t.Fatal(r)
+	}
+	missing(t, old.Target)
+	read(t, archived.Target)
+	read(t, in.source)
+	read(t, old.Source)
+	if err := duplicateEditions([]publication{{r: old, group: "Serial"}, {r: archived, group: "WEBrip"}}); !errors.Is(err, ErrConflict) || !strings.Contains(err.Error(), old.Target) || !strings.Contains(err.Error(), archived.Target) {
+		t.Fatal(err)
+	}
+}
+
+func TestUpgradeKeepsWebWithMissingSubtitle(t *testing.T) {
+	x := libraryFixture(t)
+	x.e.upgrade = true
+	web := x.publish(1, 1, "WEB-DL", true)
+	x.omitSubtitle = true
+	disc := x.publish(1, 1, "BDRip", false)
+	sub := strings.TrimSuffix(web.Target, filepath.Ext(web.Target)) + ".zh.srt"
+	if err := x.maintain(true, 1); !errors.Is(err, ErrConflict) || !strings.Contains(err.Error(), sub) {
+		t.Fatal(err)
+	}
+	read(t, web.Target)
+	read(t, disc.Target)
+	read(t, sub)
+	if !x.record(web.ID).Undo {
+		t.Fatal("lost web receipt")
+	}
+}
+
+func TestMissingManagedSubtitleStopsReplacement(t *testing.T) {
+	e, in := fixture(t, true)
+	b := planForTest(t, e, in)
+	old := strings.TrimSuffix(b.video, filepath.Ext(b.video)) + ".zh.srt"
+	put(t, b.video, []byte("previous"))
+	put(t, old, []byte("original subtitles"))
+	c := managedFixture(t, in, b.video, old)
+	if _, err := e.run(context.Background(), in, 0, nil, c, 0); !errors.Is(err, ErrConflict) || !strings.Contains(err.Error(), old) {
+		t.Fatal(err)
+	}
+	if string(read(t, b.video)) != "previous" || string(read(t, old)) != "original subtitles" {
+		t.Fatal("old edition was changed")
+	}
+}
+
+func TestUntrackedSubtitleConflict(t *testing.T) {
+	e, in := fixture(t, true)
+	b := planForTest(t, e, in)
+	stem := strings.TrimSuffix(b.video, filepath.Ext(b.video))
+	old := stem + ".zh.srt"
+	put(t, old, []byte("keep"))
+	if _, err := e.run(context.Background(), in, 0, nil, nil, 0); !errors.Is(err, ErrConflict) || !strings.Contains(err.Error(), old) {
+		t.Fatal(err)
+	}
+	missing(t, b.video)
+	if string(read(t, old)) != "keep" {
+		t.Fatal("changed subtitle")
+	}
+	read(t, in.source)
+}
+
+func TestArchiveProtectsSubtitles(t *testing.T) {
+	x := libraryFixture(t)
+	x.e.archive = true
+	r := x.publish(1, 1, "WEB-DL", false)
+	dest := strings.Replace(r.Target, "Serial", "WEBrip", 1)
+	stem := strings.TrimSuffix(dest, filepath.Ext(dest))
+	orphan := stem + ".en.ass"
+	put(t, orphan, []byte("keep"))
+	if err := x.maintain(true, 1); !errors.Is(err, ErrConflict) || !strings.Contains(err.Error(), orphan) {
+		t.Fatal(err)
+	}
+	read(t, orphan)
+	read(t, r.Target)
+	missing(t, dest)
+	if err := os.Remove(native(t, orphan)); err != nil {
+		t.Fatal(err)
+	}
+	put(t, stem+"0.en.ass", []byte("different episode"))
+	if err := x.maintain(true, 1); err != nil {
+		t.Fatal(err)
+	}
+	read(t, dest)
+	read(t, stem+"0.en.ass")
 }
 
 func TestAutoArchive(t *testing.T) {
