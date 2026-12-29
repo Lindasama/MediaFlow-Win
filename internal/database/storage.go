@@ -109,7 +109,7 @@ func (s *Store) SeriesRevision(ctx context.Context) (int64, error) {
 // JSON configuration is authoritative after conversion. Retain unfamiliar
 // keys from old versions and never erase task or recovery state.
 func (s *Store) RemoveConfigCopies(ctx context.Context) error {
-	fields, err := (config.Config{LANKey: "present"}).Values()
+	fields, err := (config.Config{LANKey: "present", DataAllowlist: []string{"present"}}).Values()
 	if err != nil {
 		return err
 	}

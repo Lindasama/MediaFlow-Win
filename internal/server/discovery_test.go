@@ -104,24 +104,31 @@ func TestScanPreviewAndDismiss(t *testing.T) {
 	}
 }
 
+func consoleRequest(t *testing.T, a *App, host, peer, method, path, body string, session *http.Cookie, status int) *httptest.ResponseRecorder {
+	t.Helper()
+	r := httptest.NewRequest(method, "http://"+host+":8080"+path, strings.NewReader(body))
+	r.RemoteAddr = net.JoinHostPort(peer, "4567")
+	r.Header.Set("X-MediaFlow", "console")
+	r.Header.Set("X-Forwarded-For", "192.168.1.21, 127.0.0.1")
+	r.Header.Set("X-Real-IP", "192.168.1.21")
+	r = r.WithContext(context.WithValue(r.Context(), http.LocalAddrContextKey, &net.TCPAddr{IP: net.ParseIP("192.168.1.10"), Port: 8080}))
+	if session != nil {
+		r.AddCookie(session)
+	}
+	w := httptest.NewRecorder()
+	a.ServeHTTP(w, r)
+	if w.Code != status {
+		t.Fatalf("%s %s: %d want %d", host, path, w.Code, status)
+	}
+	return w
+}
+
 func TestLANAccess(t *testing.T) {
 	a := testApp(t)
 	const host, peer = "192.168.1.10", "192.168.1.21"
 	call := func(host, peer, method, path, body string, session *http.Cookie, status int) *httptest.ResponseRecorder {
-		r := httptest.NewRequest(method, "http://"+host+":8080"+path, strings.NewReader(body))
-		r.RemoteAddr = peer + ":4567"
-		r.Header.Set("X-MediaFlow", "console")
-		r.Header.Set("X-Forwarded-For", "127.0.0.1")
-		r = r.WithContext(context.WithValue(r.Context(), http.LocalAddrContextKey, &net.TCPAddr{IP: net.ParseIP("192.168.1.10"), Port: 8080}))
-		if session != nil {
-			r.AddCookie(session)
-		}
-		w := httptest.NewRecorder()
-		a.ServeHTTP(w, r)
-		if w.Code != status {
-			t.Fatalf("%s %s: %d want %d", host, path, w.Code, status)
-		}
-		return w
+		t.Helper()
+		return consoleRequest(t, a, host, peer, method, path, body, session, status)
 	}
 	call(host, peer, "GET", "/", "", nil, 403)
 	c := a.cfg
@@ -160,6 +167,8 @@ func TestLANAccess(t *testing.T) {
 		t.Fatal("invalid session cookie")
 	}
 	session := cookies[0]
+	call(host, peer, "GET", "/api/data/status", "", session, 403)
+	call(host, peer, "GET", "/api/backups", "", session, 403)
 	call("127.0.0.1", peer, "GET", "/", "", session, 403)
 	call("192.168.1.22", peer, "GET", "/", "", session, 403)
 	call(host, "203.0.113.1", "GET", "/", "", session, 403)

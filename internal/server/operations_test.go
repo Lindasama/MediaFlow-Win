@@ -50,13 +50,14 @@ func TestBackupRoundTripWithSafetyCopy(t *testing.T) {
 	}
 	a.cfg.RetentionDays = 19
 	a.cfg.Token = "token-kept"
+	a.cfg.DataAllowlist = []string{"192.168.50.21"}
 	request(t, a, "POST", endpoint, confirm, 202)
 	if err := a.ApplyRestore(ctx, nil); err != nil {
 		t.Fatal(err)
 	}
 	next := a.cfg
 	ok, err := a.db.FinishRestore(ctx, a.dir, &next)
-	if err != nil || !ok || next.RetentionDays != 0 || next.Token != "token-kept" {
+	if err != nil || !ok || next.RetentionDays != 0 || next.Token != "token-kept" || strings.Join(next.DataAllowlist, ",") != "192.168.50.21" {
 		t.Fatal(ok, err)
 	}
 	if v, err := a.db.Setting(ctx, "custom"); err != nil || v != "original" {

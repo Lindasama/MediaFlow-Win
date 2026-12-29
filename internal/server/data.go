@@ -46,8 +46,13 @@ type dataRequest struct {
 }
 
 func (a *App) manageData(w http.ResponseWriter, r *http.Request) {
-	if !localConsole(r) {
-		fail(w, 403, errors.New("数据管理请使用部署机上的 localhost 访问"))
+	if !a.dataAllowed(r) {
+		fail(w, 403, errors.New("当前 IP 未加入数据管理白名单，请在部署机的「系统设置 → 数据与共享」中配置"))
+		return
+	}
+	action := r.URL.Path[len("/api/data/"):]
+	if action == "relocate" && !localConsole(r) {
+		fail(w, 403, errors.New("重绑下载目录仅可在部署机上操作"))
 		return
 	}
 	if !a.cfg.Hybrid {
@@ -63,7 +68,6 @@ func (a *App) manageData(w http.ResponseWriter, r *http.Request) {
 	default:
 	}
 	ctx := r.Context()
-	action := r.URL.Path[len("/api/data/"):]
 	if action == "export" {
 		a.export(w, r)
 		return

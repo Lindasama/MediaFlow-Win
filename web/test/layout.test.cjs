@@ -42,7 +42,9 @@ test('console aligns actions, checkboxes and form controls across breakpoints', 
       status:'MANUAL_REVIEW', updated_at:'2026-01-01T00:00:00Z'}], total:1},
     '/api/settings':{source_paths:['D:\\Anime'], qb_mode:'webui_auto', qb_mappings:[{remote:'/tv',local:'D:\\Anime'}],
       proxy:'http://localhost:7890',tmdb_api_key:'fixture',provider_proxies:{bangumi:'direct',anilist:'socks5://localhost:1080'}},
-    '/api/lan':{local:true}
+    '/api/lan':{local:true,enabled:true,data_allowed:true,client_ip:'127.0.0.1'},
+    '/api/data/status':{revision:'abcd1234',counts:{},migration:{counts:{}},cache:{bytes:0,limit:256}},
+    '/api/backups':{items:[{id:'example.mfb',size:2048}]}
   };
   await page.route('**/*', route => {
     const url = new URL(route.request().url());
@@ -163,5 +165,27 @@ test('console aligns actions, checkboxes and form controls across breakpoints', 
   assert.equal(await page.locator('.probeLine').count(),3);
   await page.getByLabel('默认代理',{exact:false}).first().fill('');
   assert.equal(await page.locator('.probeLine').count(),0);
+  await page.click('a[href="#data"]');
+  await page.getByRole('link',{name:/数据管理白名单与存储设置/}).click();
+  const rules=page.getByLabel('数据管理白名单',{exact:true});
+  await rules.fill('192.168.50.11\n10.0.0.0/24');
+  for (const width of widths) await check(width,[
+    ['.fields textarea','.fields input','left']
+  ]);
+  data['/api/lan']={local:false,enabled:true,client_ip:'192.168.50.12',data_allowed:false};
+  await page.click('a[href="#data"]');
+  await page.getByText('当前设备未获数据管理权限').waitFor();
+  await page.getByText('192.168.50.12',{exact:true}).waitFor();
+  assert.equal(await page.getByRole('button',{name:'创建备份'}).count(),0);
+  data['/api/lan'].data_allowed=true;
+  await page.getByRole('button',{name:'刷新',exact:true}).click();
+  await page.getByRole('button',{name:'查看备份'}).click();
+  await page.locator('.backupRow').waitFor();
+  assert.equal(await page.getByRole('button',{name:'恢复',exact:true}).count(),0);
+  assert.equal(await page.getByText('下载目录重绑',{exact:true}).count(),0);
+  for (const width of widths) await check(width,[]);
+  await page.getByRole('link',{name:/修改存储设置/}).click();
+  await page.getByText(/已获数据管理权限，可调整/).waitFor();
+  assert.equal(await rules.count(),0);
   assert.deepEqual(errors,[]);
 });

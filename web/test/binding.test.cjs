@@ -30,6 +30,31 @@ function consoleState(fetchOverride) {
   return state;
 }
 
+test('only local settings send data access rules and clearing sends an empty list', async () => {
+  const sent=[];
+  const s=consoleState(async(url,opts)=>{
+    assert.equal(url,'/api/settings');
+    assert.equal(opts.method,'PUT');
+    sent.push(JSON.parse(opts.body));
+    return {status:400,ok:false,json:async()=>({error:'test before reload'})};
+  });
+  s.cfg={port:8080,webhook_token:'fixture',source_paths:'',categories:'',version_retention_days:0,
+    data_allowlist:'192.168.50.9， 10.0.0.0/24\n\n172.16.2.3 '};
+  s.lan={local:true};
+  s.save();
+  await assert.rejects(s.done,/test before reload/);
+  assert.deepEqual(sent[0].data_allowlist,['192.168.50.9','10.0.0.0/24','172.16.2.3']);
+  s.cfg.data_allowlist='';
+  s.save();
+  await assert.rejects(s.done,/test before reload/);
+  assert.deepEqual(sent[1].data_allowlist,[]);
+  s.lan={local:false,data_allowed:true};
+  s.cfg.data_allowlist='192.168.1.0/24';
+  s.save();
+  await assert.rejects(s.done,/test before reload/);
+  assert.equal(Object.hasOwn(sent[2],'data_allowlist'),false);
+});
+
 test('network diagnosis respects draft routes, cancellation and direct comparison', async () => {
   const sent=[];
   const s=consoleState(async(url,opts)=>{
@@ -471,16 +496,22 @@ test('embedded Vue template renders the console, edition and mapping controls',(
   s.view='health';
   s.health={report:{issues:1,available:1000,counts:{'文件缺失':1},items:[{kind:'文件缺失',path:'missing.mkv',advice:'恢复文件'}]}};
   assert.match(render(),/missing.mkv/);
-  s.view='data';
+  s.view='data';s.lan={local:true,data_allowed:true};
   s.storage={mode:'subscriber',revision:'1234567800',counts:{records:32},cache:{files:2,bytes:1024,limit:65536},migration:{at:'2026-01-01T00:00:00Z',counts:{}},external:true,ids:['download_01'],roots:['D:/downloads']};
   assert.match(render(),/预览订阅更新/);assert.match(render(),/外部修改/);
   s.proposal={action:'import',result:{added:4,skipped:1,issues:['锁定测试']}};
   assert.match(render(),/锁定测试/);assert.match(render(),/确认应用/);
-  s.view='settings';s.data.local=true;
+  assert.match(render(),/下载目录重绑/);
+  s.view='settings';
   s.cfg={qb_mode:'webui_auto',source_paths:'',qb_mappings:[{remote:'/tv',local:'D:/tv'}]};
   s.group=1;
   assert.match(render(),/多路径映射/);
   assert.match(render(),/试算映射/);
   s.group=0;
   assert.match(render(),/创建备份/);
+  s.lan={local:false,data_allowed:false};
+  assert.doesNotMatch(render(),/创建备份/);
+  s.lan.data_allowed=true;s.backupsOpen=true;s.backups=[{id:'demo.mfb',size:10}];
+  assert.match(render(),/创建备份/);
+  assert.doesNotMatch(render(),/恢复此备份/);
 });

@@ -39,6 +39,7 @@ type Config struct {
 	Port            int               `json:"port"`
 	LANEnabled      bool              `json:"lan_enabled"`
 	LANKey          string            `json:"lan_key,omitempty"`
+	DataAllowlist   []string          `json:"data_allowlist,omitempty"`
 	AnimeDownloads  bool              `json:"anime_downloads"`
 	SourcePaths     []string          `json:"source_paths"`
 	NASRoot         string            `json:"nas_unc_root"`
@@ -130,6 +131,9 @@ func (c Config) MetadataOrder() []string {
 
 func (c Config) Validate(dir string) error {
 	if err := c.validateStorage(dir); err != nil {
+		return err
+	}
+	if _, err := c.DataNetworks(); err != nil {
 		return err
 	}
 	if c.RetentionDays < 0 || c.RetentionDays > 3650 {

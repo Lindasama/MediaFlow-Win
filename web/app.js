@@ -424,6 +424,7 @@ const app=Vue.createApp({
     this.cfg=null;this.seriesOpen=false;this.seriesQuery='';this.newPassword=this.repeatPassword='';
     try{
      const [c,lan]=await Promise.all([api('settings'),api('lan')]);this.lan=lan;
+     if(lan.local)c.data_allowlist=(c.data_allowlist||[]).join('\n');
      this.initialRetention=c.version_retention_days;
      this.proxyDraft=proxyDraft(c);
      c.network_retries??=2;
@@ -546,7 +547,14 @@ const app=Vue.createApp({
   })},
   async loadStorage(){
    this.dataError='';this.proposal=null;
-   try{this.storage=await api('data/status');this.rootID=this.storage.ids?.[0]||''}
+   try{
+    const lan=await api('lan');
+    this.lan=lan;
+    if(!lan.local&&!lan.data_allowed){
+     this.storage=null;this.backupsOpen=false;this.backups=[];return
+    }
+    this.storage=await api('data/status');this.rootID=this.storage.ids?.[0]||''
+   }
    catch(e){this.storage=null;this.dataError=e.message}
   },
   manage(action){this.run(async()=>{
@@ -807,6 +815,8 @@ const app=Vue.createApp({
    c.metadata_fallbacks=this.fallbackChoice?this.fallbackChoice.split(','):[];
    c.source_paths=c.source_paths.split('\n').map(s=>s.trim()).filter(Boolean);
    c.categories=c.categories.split(/[,，\n]/).map(s=>s.trim()).filter(Boolean);
+   if(this.lan.local)c.data_allowlist=(c.data_allowlist||'').split(/[,，\n]/).map(s=>s.trim()).filter(Boolean);
+   else delete c.data_allowlist;
    try{c.regex_replacements=JSON.parse(c.regex_replacements||'{}')}catch{throw Error('正则替换必须是正确的 JSON 对象')}
    if(!c.regex_replacements||Array.isArray(c.regex_replacements)||typeof c.regex_replacements!=='object')throw Error('请填写正则替换对象');
    if(!Number.isInteger(c.port)||c.port<1||c.port>65535)throw Error('端口范围为 1 至 65535');

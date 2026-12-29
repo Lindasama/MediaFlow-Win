@@ -11,6 +11,7 @@ import (
 	"log"
 	"net"
 	"net/http"
+	"net/netip"
 	"os"
 	"strconv"
 	"strings"
@@ -36,6 +37,7 @@ type App struct {
 	scans       scanJobs
 	inspectFile func(context.Context, database.Source) (transfer.Preview, error)
 	auth        loginState
+	dataNets    []netip.Prefix
 	Shutdown    bool
 	cfg         config.Config
 	dir         string
@@ -53,6 +55,10 @@ type App struct {
 func New(dir string, c config.Config, db *database.Store, q *scheduler.Scheduler) (*App, error) {
 	a := &App{dir: dir, cfg: c, db: db, queue: q, mux: http.NewServeMux(), Changed: make(chan struct{})}
 	var err error
+	a.dataNets, err = c.DataNetworks()
+	if err != nil {
+		return nil, err
+	}
 	a.tmdb, err = tmdb.NewLookup(c)
 	if err != nil {
 		return nil, err
@@ -533,6 +539,9 @@ func (a *App) settings(w http.ResponseWriter, r *http.Request) {
 	n := c.RetryCount()
 	c.NetworkRetries = &n
 	c.LANKey = ""
+	if !localConsole(r) {
+		c.DataAllowlist = nil
+	}
 	respond(w, 200, c)
 }
 func (a *App) command(w http.ResponseWriter, r *http.Request) {
@@ -566,6 +575,18 @@ func (a *App) save(w http.ResponseWriter, r *http.Request) {
 	}
 	c := input.Config
 	c.Hybrid, c.ConfigHash, c.AppDir = a.cfg.Hybrid, a.cfg.ConfigHash, a.dir
+	// An omitted list (including older clients) keeps the existing policy.
+	// Only a local operator may explicitly replace it or clear it with [].
+	if c.DataAllowlist == nil {
+		c.DataAllowlist = a.cfg.DataAllowlist
+	} else if !localConsole(r) {
+		fail(w, 403, errors.New("数据管理白名单仅可在部署机上通过 127.0.0.1 设置"))
+		return
+	}
+	if !a.dataAllowed(r) && (c.CacheMB != a.cfg.CacheMB || c.BackupHours != a.cfg.BackupHours) {
+		fail(w, 403, errors.New("当前 IP 未加入数据管理白名单，不能更改缓存和自动备份设置"))
+		return
+	}
 	if !localConsole(r) && (c.ShareMode != a.cfg.ShareMode || c.SharePath != a.cfg.SharePath || c.Protect != a.cfg.Protect) {
 		fail(w, 403, errors.New("共享目录与凭据保护仅可在部署机设置"))
 		return

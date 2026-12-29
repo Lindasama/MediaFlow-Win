@@ -147,6 +147,7 @@ func (a *App) readBackup(name string) (database.Snapshot, error) {
 	// Do not change how the operator signs in or which interfaces are exposed.
 	c := &snap.Config
 	c.Protect = a.cfg.Protect
+	c.DataAllowlist = a.cfg.DataAllowlist
 	c.Port, c.LANEnabled, c.LANKey, c.Token, c.AppDir = a.cfg.Port, a.cfg.LANEnabled, a.cfg.LANKey, a.cfg.Token, a.dir
 	if err = c.Validate(a.dir); err != nil {
 		return snap, err
@@ -161,8 +162,12 @@ func (a *App) readBackup(name string) (database.Snapshot, error) {
 }
 
 func (a *App) backups(w http.ResponseWriter, r *http.Request) {
-	if !localConsole(r) {
-		fail(w, 403, errors.New("备份恢复仅限部署机本地访问"))
+	if !a.dataAllowed(r) {
+		fail(w, 403, errors.New("当前 IP 未加入数据管理白名单"))
+		return
+	}
+	if r.PathValue("id") != "" && !localConsole(r) {
+		fail(w, 403, errors.New("恢复备份仅可在部署机上操作"))
 		return
 	}
 	a.configured.Lock()

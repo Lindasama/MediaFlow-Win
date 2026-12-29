@@ -6,6 +6,7 @@ import (
 	"golang.org/x/crypto/bcrypt"
 	"net"
 	"net/http"
+	"net/netip"
 	"strings"
 
 	"mediaflow/internal/config"
@@ -85,8 +86,26 @@ func (a *App) configureAccess(r *http.Request, c *config.Config, password string
 	return nil
 }
 
+// ServeHTTP has already verified the listener, Host and login session.
+// The extra data permission is checked against the TCP peer on every request.
+func (a *App) dataAllowed(r *http.Request) bool {
+	if localConsole(r) {
+		return true
+	}
+	ip, ok := netip.AddrFromSlice(peerIP(r))
+	if !ok || !a.cfg.LANEnabled {
+		return false
+	}
+	for _, prefix := range a.dataNets {
+		if prefix.Contains(ip.Unmap()) {
+			return true
+		}
+	}
+	return false
+}
+
 func (a *App) lanInfo(w http.ResponseWriter, r *http.Request) {
-	info := object{"local": localConsole(r), "enabled": a.cfg.LANEnabled}
+	info := object{"local": localConsole(r), "enabled": a.cfg.LANEnabled, "client_ip": peerIP(r).String(), "data_allowed": a.dataAllowed(r)}
 	if localConsole(r) && a.cfg.LANEnabled {
 		addrs, err := net.InterfaceAddrs()
 		if err != nil {

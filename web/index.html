@@ -302,13 +302,19 @@
  </template>
  <template v-if="view==='data'">
   <p v-if="dataError" class="notice danger">{{dataError}}</p>
+  <section v-else-if="lan.data_allowed===false" class="panel seasonTools ops vault">
+   <h2>当前设备未获数据管理权限</h2>
+   <p>部署机看到的客户端 IP 是 <strong>{{lan.client_ip}}</strong>。请在部署机上通过 127.0.0.1 打开「系统设置 → 数据与共享」，将这个 IP 或所在的可信内网网段加入数据管理白名单。</p>
+   <p class="sub">保存设置后重新登录。白名单只控制数据管理权限，其他页面仍可使用。</p>
+  </section>
   <template v-if="storage">
    <section class="panel seasonTools ops vault">
     <div class="seasonHeading">
-     <div><h2>本机数据 <span class="count">JSON + SQLite</span></h2>
-     <p class="sub">配置版本 {{storage.revision.slice(0,8)}} · {{storage.protected?'Windows 当前用户保护':'便携凭据'}} · <a href="#settings" @click="group=4">修改存储设置 ›</a></p></div>
+     <div><h2>部署机数据 <span class="count">JSON + SQLite</span></h2>
+     <p class="sub">配置版本 {{storage.revision.slice(0,8)}} · {{storage.protected?'Windows 当前用户保护':'便携凭据'}} · <a href="#settings" @click="group=4">{{lan.local?'数据管理白名单与存储设置':'修改存储设置'}} ›</a></p></div>
      <button :disabled="busy" @click="manage('check')">检查完整性</button>
     </div>
+    <p v-if="!lan.local" class="sub">内网访问 · {{lan.client_ip}} 已获授权。恢复备份和重绑下载目录请在部署机上操作。</p>
     <div class="vaultStats">
      <div v-for="[k,title] in [['records','任务记录'],['completed','已入库'],['series','系列记忆'],['files','文件归属'],['holds','暂存版本'],['exclusions','排除记录']]"><small>{{title}}</small><strong>{{storage.counts[k]}}</strong></div>
     </div>
@@ -320,11 +326,11 @@
    </section>
    <div class="vaultGrid">
     <section class="panel seasonTools ops vault">
-     <h2>本地备份</h2><p class="sub">{{storage.backup_hours?'每 '+storage.backup_hours+' 小时自动备份':'定时备份已关闭'}}。快照包含配置和凭据，不包含媒体。恢复前请暂停队列。</p>
+     <h2>本地备份</h2><p class="sub">{{storage.backup_hours?'每 '+storage.backup_hours+' 小时自动备份':'定时备份已关闭'}}。快照包含配置和凭据，不包含媒体。{{lan.local?'恢复前请暂停队列。':'快照只保存在部署机上。'}}</p>
      <div class="opButtons"><button :disabled="busy" @click="loadBackups(true)">创建备份</button><button :disabled="busy" @click="loadBackups(false)">查看备份</button></div>
      <div v-if="backupsOpen" class="vaultList">
       <p v-if="!backups.length">尚无备份</p>
-      <div v-for="b in backups" class="backupRow"><span class="path">{{date(b.at)}} · {{bytes(b.size)}}</span><button :disabled="busy||!data.paused" @click="restoreBackup(b)">恢复</button></div>
+      <div v-for="b in backups" class="backupRow"><span class="path">{{date(b.at)}} · {{bytes(b.size)}}</span><button v-if="lan.local" :disabled="busy||!data.paused" @click="restoreBackup(b)">恢复</button></div>
      </div>
     </section>
     <section class="panel seasonTools ops vault">
@@ -349,7 +355,7 @@
     </div>
     <label class="inlineOpt"><input type="checkbox" v-model="allowReplace" @change="proposal=null">允许本机导入更新未锁定的同名系列。订阅始终跳过冲突。</label>
    </section>
-   <section class="panel seasonTools ops vault">
+   <section v-if="lan.local" class="panel seasonTools ops vault">
     <div class="seasonHeading"><h2>下载目录重绑</h2><button @click="toggle" :disabled="busy">{{data.paused?'恢复队列':'暂停队列'}}</button></div>
     <p class="sub">先把下载文件放到新目录，再暂停队列。按相对路径和大小核对，保留媒体库路径和缺失的已完成记录。重绑后在通知中心核对结果。</p>
     <div v-if="storage.ids?.length" class="mapRow">
@@ -518,7 +524,16 @@
   <section v-else class="panel settings">
    <h2><ico :name="groups[group].icon"></ico>{{groups[group].name}}</h2>
    <button v-if="group===2" class="link networkJump" @click="group=5">配置代理、重试和连接诊断 ›</button>
+   <button v-if="group===0&&lan.local" class="link networkJump" @click="group=4">设置数据管理白名单 ›</button>
    <div class="fields grid md:grid-cols-2 gap-6">
+    <template v-if="group===4">
+     <label v-if="lan.local" class="md:col-span-2">数据管理白名单
+      <textarea v-model="cfg.data_allowlist" aria-label="数据管理白名单" placeholder="例如 192.168.50.23 或 192.168.50.0/24" rows="3" spellcheck="false"></textarea>
+      <span>留空时仅限本机。每行填写一个内网 IPv4 地址或 CIDR 网段，也可用逗号分隔，最多 64 条。建议只填写管理设备的 IP。</span>
+      <span>{{cfg.lan_enabled?'白名单内仍需管理员登录，可检查数据、导入导出、清缓存和创建备份。':'局域网访问已关闭，白名单暂不生效。可在「目录与扫描」开启局域网访问并设置密码。'}}恢复备份、重绑目录和修改白名单仅限部署机。</span>
+     </label>
+     <p v-else class="md:col-span-2 sub">客户端 IP {{lan.client_ip}} · {{lan.data_allowed?'已获数据管理权限，可调整缓存和自动备份。':'未加入数据管理白名单。'}}请在部署机上通过 127.0.0.1 修改白名单、凭据保护和共享目录。</p>
+    </template>
     <label v-for="f in fields" :class="{'md:col-span-2':f[3]}" :key="f[0]">{{f[1]}}
      <select v-if="f[2]==='target'" v-model="cfg.target_type"><option value="nas">NAS 共享目录</option><option value="local">本地磁盘</option></select>
      <select v-else-if="f[2]==='layout'" v-model="cfg.library_layout"><option value="categorized">Anime / AMovies / Movies / Episodes</option><option value="merged">Anime / Movies（含动画电影）/ Episodes</option><option value="legacy">兼容旧版 · 电影 / 剧集</option></select>
@@ -529,7 +544,7 @@
      <select v-else-if="f[2]==='share'" v-model="cfg.share_mode" :disabled="!lan.local"><option value="">关闭</option><option value="publisher">发布端</option><option value="subscriber">订阅端</option></select>
      <select v-else-if="f[2]==='switch'" v-model="cfg[f[0]]" :disabled="['lan_enabled','protect_credentials'].includes(f[0])&&!lan.local"><option :value="true">开启</option><option :value="false">关闭</option></select>
      <textarea v-else-if="f[2]==='area'" v-model="cfg[f[0]]" :placeholder="f[4]" rows="4" spellcheck="false"></textarea>
-     <input v-else v-model="cfg[f[0]]" @input="f[0]==='tmdb_api_key'&&resetProbes('tmdb')" :type="f[2]||'text'" :placeholder="f[4]" autocomplete="off">
+     <input v-else v-model="cfg[f[0]]" :disabled="group===4&&!lan.local&&(!lan.data_allowed||f[0]==='share_path')" @input="f[0]==='tmdb_api_key'&&resetProbes('tmdb')" :type="f[2]||'text'" :placeholder="f[4]" autocomplete="off">
      <span v-if="f[5]">{{f[5]}}</span>
     </label>
    </div>
@@ -594,17 +609,17 @@
   </section>
   <section class="panel command ops" v-if="group===0">
    <h2>备份与恢复</h2>
-   <p v-if="!data.local">请在部署机上通过 127.0.0.1 或 localhost 访问，执行本地备份和恢复。</p>
+   <p v-if="!lan.local&&!lan.data_allowed">当前 IP {{lan.client_ip}} 未加入数据管理白名单。请在部署机的「数据与共享」中设置。</p>
    <template v-else>
-    <p>本地快照保存在程序目录下的 MediaFlow.Backups，包含已保存的配置、账号密钥、任务与入库清单，不含媒体文件。请限制该目录的访问权限。恢复前需暂停队列，服务会先自动备份当前状态。</p>
+    <p>本地快照保存在部署机程序目录下的 MediaFlow.Backups，包含已保存的配置、账号密钥、任务与入库清单，不含媒体文件。请限制该目录的访问权限。{{lan.local?'恢复前需暂停队列，服务会先自动备份当前状态。':'恢复备份请在部署机上操作。'}}</p>
     <div class="opButtons">
      <button :disabled="busy" @click="loadBackups(true)">创建备份</button>
      <button :disabled="busy" @click="loadBackups(false)">{{backupsOpen?'刷新列表':'查看备份'}}</button>
-     <button :disabled="busy" @click="toggle">{{data.paused?'恢复队列':'暂停队列'}}</button>
+     <button v-if="lan.local" :disabled="busy" @click="toggle">{{data.paused?'恢复队列':'暂停队列'}}</button>
     </div>
     <template v-if="backupsOpen">
      <p v-if="!backups.length">暂无本地快照。</p>
-     <div v-for="b in backups" :key="b.id" class="backupRow"><div class="path">{{b.id}} · {{bytes(b.size)}}</div><button :disabled="busy||!data.paused" @click="restoreBackup(b)">恢复此备份</button></div>
+     <div v-for="b in backups" :key="b.id" class="backupRow"><div class="path">{{b.id}} · {{bytes(b.size)}}</div><button v-if="lan.local" :disabled="busy||!data.paused" @click="restoreBackup(b)">恢复此备份</button></div>
     </template>
    </template>
   </section>
