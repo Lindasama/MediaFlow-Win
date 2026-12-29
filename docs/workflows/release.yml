@@ -1,0 +1,74 @@
+name: Windows build and release
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 25
+    env:
+      CGO_ENABLED: '0'
+      GOOS: windows
+      GOARCH: amd64
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v5
+        with:
+          go-version: stable
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: go mod verify
+      - run: go vet ./...
+      - run: go test -p 3 -shuffle=on -count=1 ./...
+      - run: npm install --no-save --ignore-scripts playwright@1.55.1
+      - run: node --test web/test/binding.test.cjs web/test/layout.test.cjs
+      - run: go build -trimpath -ldflags="-s -w -H windowsgui" -o MediaFlow.exe ./cmd
+      - name: Package only the program and user documentation
+        shell: pwsh
+        run: |
+          $version = [regex]::Match((Get-Content -Raw internal/deploy/update.go),'const Version = "(\d+\.\d+\.\d+)"').Groups[1].Value
+          if (!$version) { throw 'No application version' }
+          if ($env:GITHUB_REF_TYPE -eq 'tag' -and $env:GITHUB_REF_NAME -ne "v$version") { throw 'Tag does not match application version' }
+          $zip = "MediaFlow-Win-v$version-windows-amd64.zip"
+          Compress-Archive -LiteralPath MediaFlow.exe,docs/windows.md,docs/THIRD-PARTY-NOTICES.txt -DestinationPath $zip
+          $hash = (Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash.ToLowerInvariant()
+          "$hash  $zip" | Set-Content -LiteralPath "$zip.sha256" -Encoding ascii
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-amd64
+          path: |
+            MediaFlow-Win-v*-windows-amd64.zip
+            MediaFlow-Win-v*-windows-amd64.zip.sha256
+          if-no-files-found: error
+
+  release:
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    needs: windows
+    runs-on: windows-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: windows-amd64
+      - name: Publish verified tag
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: pwsh
+        run: |
+          $zip = "MediaFlow-Win-$env:GITHUB_REF_NAME-windows-amd64.zip"
+          if (gh release view "$env:GITHUB_REF_NAME" --repo "$env:GITHUB_REPOSITORY" --json tagName --jq '.tagName') {
+            Write-Host 'Release already published. Keeping its verified assets.'
+            exit 0
+          }
+          gh release create "$env:GITHUB_REF_NAME" --repo "$env:GITHUB_REPOSITORY" --verify-tag --generate-notes "$zip" "$zip.sha256"

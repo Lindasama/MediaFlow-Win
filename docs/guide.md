@@ -334,3 +334,9 @@ $env:CGO_ENABLED = "0"
 go test ./...
 go build -ldflags="-s -w -H windowsgui" -o MediaFlow.exe ./cmd
 ```
+
+### 发布 Windows 便携包
+
+把 `MediaFlow.exe`、`docs/windows.md` 和 `docs/THIRD-PARTY-NOTICES.txt` 放在 ZIP 根目录。不要打包程序运行后生成的配置、数据库、日志和备份。发布文件名应为 `MediaFlow-Win-v版本号-windows-amd64.zip`，版本号与 `internal/deploy/update.go` 保持一致。另附同名的 `.sha256` 校验文件。
+
+[GitHub Actions 工作流模板](workflows/release.yml)可用于自动构建，放在文档目录时不会触发。维护者如需启用，可将模板复制到 `.github/workflows/release.yml`，使用有工作流写入权限的账号提交。启用后，主分支推送和拉取请求会触发测试与打包。推送匹配版本的标签时，工作流会检查是否已有发行版，保留已发布的附件。
