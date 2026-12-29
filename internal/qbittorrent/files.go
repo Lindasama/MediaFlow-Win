@@ -29,7 +29,7 @@ var (
 	extraName = regexp.MustCompile(`(?i)(?:^|[ ._\[\]()-])(?:ncop|nced|pv|cm|trailer|sample|creditless|teaser)(?:[ ._-]*\d{1,3})?(?:v\d+)?(?:$|[ ._\[\]()-])|(?:^|[\[(_ -])(?:op|ed|menu)\d+(?:$|[ ._\[\]()-])|^(?:op|ed|menu)(?:$|[ ._-]*\d{1,3}$)|预告片|預告片|先行片|映像特典`)
 )
 
-func extraReason(path string) string {
+func ExtraReason(path string) string {
 	for _, dir := range strings.Split(filepath.ToSlash(filepath.Dir(path)), "/") {
 		if extraDir.MatchString(strings.Trim(dir, " []【】")) {
 			return "附加内容目录 · " + dir
@@ -84,7 +84,7 @@ func Inspect(ctx context.Context, path string, visit func(database.Source, strin
 		if !info.Mode().IsRegular() {
 			return nil
 		}
-		reason := extraReason(clean)
+		reason := ExtraReason(clean)
 		if reason == "" && info.Size() <= minVideoSize {
 			reason = "视频不超过 50 MiB"
 		}
@@ -157,7 +157,9 @@ func verifiedFiles(ctx context.Context, content, root string, entries []torrentF
 		if err != nil {
 			return nil, err
 		}
-		if extraReason(path) != "" {
+		// In a WebUI poll, keep verified extras separate for explicit manual
+		// selection. A notification can only return ordinary candidates.
+		if !strict && ExtraReason(path) != "" {
 			continue
 		}
 		native, err := parser.ReadPath(path)

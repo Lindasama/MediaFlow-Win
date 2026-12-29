@@ -21,7 +21,8 @@ func TestLiveWebUIPreview(t *testing.T) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
 	defer cancel()
-	result, err := Poll(ctx, c)
+	var cache Cache
+	result, err := PollCached(ctx, c, nil, &cache, false, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -34,8 +35,18 @@ func TestLiveWebUIPreview(t *testing.T) {
 		}
 		counts[config.Folder("categorized", src.Path, src.Category, f.MediaType, false)]++
 	}
-	t.Logf("total=%d eligible=%d failed=%d videos=%d preview=%v", result.Total, result.Eligible, result.Failed, len(result.Files), counts)
+	t.Logf("total=%d eligible=%d failed=%d partial=%d videos=%d preview=%v", result.Total, result.Eligible, result.Failed, result.Partial, len(result.Files), counts)
 	if result.Failed > 0 {
-		t.Errorf("first warning: %s", result.Warnings[0])
+		t.Fatalf("%d downloads could not be read", result.Failed)
+	}
+	// A seeding client may receive new downloads between these two calls.
+	// Check accounting without assuming that the two lists are identical.
+	repeat, err := PollCached(ctx, c, nil, &cache, false, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Logf("incremental eligible=%d cached=%d loaded=%d failed=%d partial=%d videos=%d", repeat.Eligible, repeat.Cached, repeat.Loaded, repeat.Failed, repeat.Partial, len(repeat.Files))
+	if repeat.Failed != 0 || repeat.Cached+repeat.Loaded != repeat.Eligible {
+		t.Fatal("incomplete incremental poll")
 	}
 }

@@ -18,16 +18,17 @@ func TestConfig(t *testing.T) {
 	if err != nil || again.Token != c.Token {
 		t.Fatal("token changed", err)
 	}
-	if again.AutoArchive || again.AutoUpgradeBD {
+	if again.AutoArchive || again.AutoUpgradeBD || again.AutoRepair {
 		t.Fatal("library automation must be opt-in")
 	}
 	for _, flags := range [][2]bool{{true, false}, {false, true}, {true, true}} {
 		c.AutoArchive, c.AutoUpgradeBD = flags[0], flags[1]
+		c.AutoRepair = flags[0] != flags[1]
 		if err = c.Save(dir); err != nil {
 			t.Fatal(err)
 		}
 		saved, err := Load(dir)
-		if err != nil || saved.AutoArchive != flags[0] || saved.AutoUpgradeBD != flags[1] {
+		if err != nil || saved.AutoArchive != flags[0] || saved.AutoUpgradeBD != flags[1] || saved.AutoRepair != c.AutoRepair {
 			t.Fatal("library options did not round trip", err)
 		}
 	}

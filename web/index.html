@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="theme-color" content="#101317">
-<title>MediaFlow v1.6.0 · 媒体整理控制台</title>
+<title>MediaFlow v1.6.3 · 媒体整理控制台</title>
 <link rel="stylesheet" href="/tailwind.css">
 <link rel="stylesheet" href="/style.css">
 <script defer src="/vue.js"></script><script defer src="/app.js"></script>
@@ -13,7 +13,7 @@
 <div id="app" v-cloak>
 <aside>
  <a href="#queue" class="brand flex items-center gap-3"><svg width="34" height="36" viewBox="0 0 36 36" fill="none"><path d="M2 6Q2 2 6 4L28 16Q32 18 28 20L6 32Q2 34 2 30L2 23L12 18L2 13Z" fill="#4de4cb"/><path d="M12 6Q12 2 16 4L34 15Q37 18 34 21L16 32Q12 34 12 30V25L24 18L12 11Z" fill="#19a79e"/><path d="M2 13V6Q2 2 6 4L28 16L21 20Z" fill="#76f4dc"/></svg>MediaFlow</a>
-  <div class="eyebrow">工作空间 · v1.6.0</div>
+  <div class="eyebrow">工作空间 · v1.6.3</div>
  <nav><a v-for="n in nav" :href="'#'+n.key" :class="{selected:view===n.key}" :aria-current="view===n.key?'page':null"><ico :name="n.icon"></ico>{{n.name}}<small v-if="n.key==='review'&&stats.review">{{stats.review}}</small><small v-if="n.key==='notifications'&&data.unread">{{data.unread}}</small></a></nav>
  <div class="asidefoot">
   <div class="services"><div class="eyebrow">服务配置</div>
@@ -33,6 +33,19 @@
   <button v-else-if="view==='settings'" class="primary" :disabled="busy||!cfg" @click="save"><ico name="save"></ico>保存设置</button>
   <button v-else @click="view==='data'?loadStorage():refresh(true)"><ico name="refresh"></ico>刷新</button>
  </header>
+ <section v-if="libraryJob.id&&libraryJob.id!==libraryHidden" class="panel libraryStatus" role="status">
+  <div class="seasonHeading">
+   <div><strong :class="libraryJob.error?'warn':'accepted'">{{libraryJob.message}}</strong>
+    <span v-if="libraryJob.total" class="count">{{libraryJob.current}} / {{libraryJob.total}}</span>
+    <span v-if="libraryJob.failed" class="errorText">　失败 {{libraryJob.failed}} 条</span>
+    <div class="path muted" v-if="libraryJob.running">{{libraryJob.name}}</div>
+    <div v-if="libraryJob.error" class="path errorText">{{libraryJob.error}}</div>
+   </div>
+   <button v-if="libraryJob.running" :disabled="busy" @click="cancelLibrary">停止操作</button>
+   <button class="link" v-else @click="libraryHidden=libraryJob.id">收起</button>
+  </div>
+  <progress v-if="libraryJob.running" :value="libraryJob.total?libraryJob.current:null" :max="libraryJob.total||1"></progress>
+ </section>
  <div v-if="offline" class="notice danger">无法连接 MediaFlow 服务，正在重试…</div>
  <div v-else-if="refreshError" class="notice danger">{{refreshError}}。部分数据可能过期，正在重试…</div>
  <details v-if="view==='queue'&&data.maintenance_warning" class="notice danger"><summary>动画库自动整理遇到问题，将定时复查</summary><div class="path" style="white-space:pre-wrap;overflow-wrap:anywhere">{{data.maintenance_warning}}</div></details>
@@ -127,6 +140,37 @@
   <span v-else-if="!data.qb_poll.time.startsWith('0001')">{{date(data.qb_poll.time)}} · 已完成 {{data.qb_poll.total}} 个种子 · 符合条件 {{data.qb_poll.eligible}} 个 · 可读视频 {{data.qb_poll.videos}} 个</span>
   <details v-if="data.qb_poll.failed||data.qb_poll.partial"><summary>{{data.qb_poll.failed}} 个种子无法读取，{{data.qb_poll.partial}} 个种子仅部分文件可用</summary><div class="path" v-for="warning in data.qb_poll.warnings" style="white-space:pre-wrap">{{warning}}</div></details>
  </section>
+ <section class="panel exclusionPanel" v-if="view==='exclusions'">
+  <div class="seasonHeading">
+   <div><h2>已排除文件 <span class="count">{{exclusions.length}}</span></h2>
+    <p class="sub">删除待确认任务或回滚后，扫描会跳过相同路径、相同大小的文件。</p>
+   </div>
+   <button @click="scan" :disabled="busy"><ico name="scan"></ico>查看自动过滤项</button>
+  </div>
+  <div class="scanTools">
+   <input type="search" aria-label="搜索排除记录" placeholder="搜索文件名、目录或原因" v-model="excludeQuery" @input="excludeLimit=60">
+   <select aria-label="筛选排除原因" v-model="excludeKind" @change="excludeLimit=60">
+    <option value="all">全部原因</option><option value="dismissed">已删除任务</option><option value="undone">已回滚</option>
+   </select>
+  </div>
+  <div class="scanSelection">
+   <label><input type="checkbox" :checked="allExcludedSelected" :disabled="!exclusionRows.length" @change="toggleExclusions">全选筛选结果 ({{exclusionRows.length}})</label>
+   <button class="link" :disabled="!restoreMarked.length" @click="restoreMarked=[]">清空选择</button>
+   <button class="primary batchRestore" :disabled="busy||!selectedExclusions.length" @click="chooseRestore(selectedExclusions)">取消排除 ({{selectedExclusions.length}})</button>
+  </div>
+  <div class="exclusionRow" v-for="i in exclusionRows.slice(0,excludeLimit)" :key="i.restore_id">
+   <input type="checkbox" :aria-label="'恢复 '+base(i.path)" :value="i.restore_id" v-model="restoreMarked">
+   <div class="scanBody">
+    <strong>{{base(i.path)}} <span class="muted">{{bytes(i.size)}}</span></strong>
+    <div class="path muted">{{i.path.slice(0,-base(i.path).length)}}</div>
+   </div>
+   <span class="stateChip">{{i.reason}}</span>
+   <button class="link" :disabled="busy" @click="chooseRestore([i])">取消排除</button>
+  </div>
+  <div v-if="!exclusionRows.length" class="empty"><ico name="exclusions"></ico>{{!excludedAt?'正在读取排除记录…':exclusions.length?'没有符合条件的排除记录':'暂无排除记录'}}</div>
+  <button v-if="exclusionRows.length>excludeLimit" @click="excludeLimit+=60">显示更多</button>
+  <p class="sub">特典、片头片尾和小视频可从「查看自动过滤项」单次放行，不改变其他文件的过滤规则。</p>
+ </section>
  <template v-if="view==='seasons'">
   <div class="panel seasonTools">
    <div class="seasonHeading"><div><h2>动画正片 <span class="count">{{tracking.items.length}} 季</span></h2>
@@ -152,11 +196,20 @@
      <div v-if="s.duplicates.length" class="warn">多版本　{{episodeRanges(s.duplicates)}}</div>
      <div :class="s.state==='issue'?'errorText':'muted'">{{s.reason}}</div>
      <details v-if="s.issue"><summary>查看复查问题</summary><div class="path errorText">{{s.issue}}</div></details>
+     <div class="warn" v-if="s.repair_ids?.length">{{s.lost_videos?.length||0}} 个视频缺失，另有 {{s.repair_ids.length-(s.lost_videos?.length||0)}} 条记录缺少配套文件</div>
      <details><summary>查看分集路径</summary>
-      <div class="episodePaths"><div class="path" v-for="e in s.episodes" :key="e.path"><b>E{{e.number}} · {{e.folder}}</b> {{e.path}}</div></div>
+      <div class="episodePaths"><div class="path" v-for="e in s.episodes" :key="e.path"><b>E{{e.number}} · {{e.folder}}</b> <span class="warn" v-if="e.damaged">{{e.lost?'视频缺失':'配套文件缺失'}}</span> {{e.path}}</div></div>
      </details>
     </div>
-    <footer><span>{{s.checked_at?'上次复查 '+date(s.checked_at):'尚未复查'}}</span><button @click="recheck(s)" :disabled="busy"><ico name="refresh"></ico>{{checking===seasonKey(s)?'复查中…':'复查本季'}}</button></footer>
+    <footer>
+     <span>{{s.checked_at?'上次复查 '+date(s.checked_at):'尚未复查'}}</span>
+     <div class="libraryButtons">
+      <button v-if="s.repair_ids?.length" class="primary" :disabled="libraryBusy" @click="planLibrary({action:'repair',ids:s.repair_ids})">修复缺失</button>
+      <button v-if="s.lost_videos?.length" :disabled="libraryBusy" @click="planLibrary({action:'clear',ids:s.lost_videos})">清除失效记录</button>
+      <button class="removeTask" @click="planWork(s)" :disabled="libraryBusy">整季回滚</button>
+      <button @click="recheck(s)" :disabled="libraryBusy"><ico name="refresh"></ico>{{checking===seasonKey(s)?'复查中…':'复查本季'}}</button>
+     </div>
+    </footer>
    </article>
   </div>
   <button v-if="seasonRows.length>seasonLimit" @click="seasonLimit+=24">显示更多</button>
@@ -207,9 +260,9 @@
     <div><h2>只读体检 <span class="count">{{health.running?'检查中':health.report?'已完成':'按需运行'}}</span></h2>
      <p class="sub path">{{data.destination||'请先配置媒体库目录'}}</p>
     </div>
-    <button :class="{primary:!health.running}" :disabled="busy||!data.destination" @click="checkLibrary">{{health.running?'取消体检':'开始体检'}}</button>
+    <button :class="{primary:!health.running}" :disabled="busy||!data.destination||(!health.running&&libraryJob.running)" @click="checkLibrary">{{health.running?'取消体检':'开始体检'}}</button>
    </div>
-   <p class="sub">核对视频、字幕、配套文件与暂存清单，只列出异常和建议。传输中的文件可能暂时出现在报告里。</p>
+   <p class="sub">体检只读。缺失项可在下方核对后修复。传输中的文件可能暂时出现在报告里。 <a href="#settings" @click="group=0">自动修复{{data.auto_repair?'已开':'已关'}} ›</a></p>
    <p v-if="health.running">正在读取媒体库 · 已扫描 {{health.current}} 个文件</p>
    <p v-if="health.error" class="errorText">{{health.error}}</p>
    <div v-if="health.report" class="opsStats">
@@ -221,10 +274,30 @@
   <section class="panel seasonTools ops" v-if="health.report">
    <div class="seasonHeading"><h2>核对清单</h2><span class="sub">{{date(health.report.at)}} · 最多展示前 1000 项</span></div>
    <div class="seasonTabs"><button :class="{active:!healthKind}" @click="healthKind=''">全部</button><button v-for="(n,k) in health.report.counts" :class="{active:healthKind===k}" @click="healthKind=k;healthLimit=60">{{k}} {{n}}</button></div>
-   <article v-for="f in findings.slice(0,healthLimit)" class="opRow"><strong class="warn">{{f.kind}}</strong><div><div class="path">{{f.path}}</div><small class="sub">{{f.advice}}</small></div></article>
+   <template v-if="repairRows.length">
+    <div class="repairSummary">
+     <div><h3>文件缺失 · {{repairRows.length}} 条入库记录</h3><p class="sub">同一记录的缺失文件一起修复。共享封面只列一次。清除记录仅适用于主视频缺失的项目。</p></div>
+     <div class="libraryButtons">
+      <button @click="repairMarked=repairSelection.length===repairRows.length?[]:repairRows.map(r=>r.id)">{{repairSelection.length===repairRows.length?'取消全选':'全选缺失项'}}</button>
+      <button :disabled="libraryBusy||!repairSelection.some(r=>r.video)" @click="planLibrary({action:'clear',ids:repairSelection.filter(r=>r.video).map(r=>r.id)})">清除失效记录 ({{repairSelection.filter(r=>r.video).length}})</button>
+      <button class="primary" :disabled="libraryBusy" @click="planLibrary({action:'repair',ids:(repairSelection.length?repairSelection:repairRows).map(r=>r.id)})">{{repairSelection.length?'修复所选':health.report.issues>health.report.items.length?'修复报告内缺失项':'一键修复全部'}} ({{repairSelection.length||repairRows.length}})</button>
+     </div>
+    </div>
+    <article class="repairRow" v-for="row in repairRows.slice(0,healthLimit)" :key="row.id">
+     <input type="checkbox" :value="row.id" v-model="repairMarked" :aria-label="'选择记录 '+row.id">
+     <div><strong class="warn">#{{row.id}} · {{row.video?'视频缺失':'配套文件缺失'}}</strong>
+      <div class="path" v-for="p in row.paths" :key="p">{{p}}</div>
+     </div>
+     <div class="libraryButtons">
+      <button class="link" :disabled="libraryBusy" @click="planLibrary({action:'repair',ids:[row.id]})">修复</button>
+      <button class="link removeTask" v-if="row.video" :disabled="libraryBusy" @click="planLibrary({action:'clear',ids:[row.id]})">清除记录</button>
+     </div>
+    </article>
+   </template>
+   <article v-for="f in otherFindings.slice(0,healthLimit)" class="opRow"><strong class="warn">{{f.kind}}</strong><div><div class="path">{{f.path}}</div><small class="sub">{{f.advice}}</small></div></article>
    <p v-if="!health.report.issues" class="accepted">本次未发现清单或文件异常。</p>
    <p v-else-if="!findings.length" class="sub">此类问题位于前 1000 条以外。</p>
-   <button v-if="findings.length>healthLimit" @click="healthLimit+=60">显示更多</button>
+   <button v-if="Math.max(repairRows.length,otherFindings.length)>healthLimit" @click="healthLimit+=60">显示更多</button>
   </section>
  </template>
  <template v-if="view==='data'">
@@ -333,30 +406,32 @@
     <button v-for="f in filters" :class="{picked:status===f[0]}" @click="filter(f[0])">{{f[1]}}</button>
    </div>
    <div class="search flex items-center gap-2"><ico name="search"></ico><input aria-label="搜索文件" placeholder="搜索文件名" v-model="keyword" @input="debounce"></div>
-   <template v-if="view==='review'">
+   <div class="reviewTools" v-if="view==='review'">
     <button class="removeTask" @click="dismiss(chosen)" :disabled="busy||!chosen.length">删除所选</button>
     <button @click="recognize" :disabled="busy||!chosen.length"><ico name="refresh"></ico>重新识别</button>
     <button class="primary" @click="openBind" :disabled="busy||!chosen.length"><ico name="link"></ico>匹配条目 ({{chosen.length}})</button>
-   </template>
+   </div>
   </div>
   <p v-if="view==='review'" class="hint">选择同一部剧同一季的文件，绑定前可核对每个文件的目标集号。缺集会保留原编号间隔。</p>
   <div class="tablewrap">
    <table>
     <thead><tr>
      <th v-if="view==='review'" class="check"><input aria-label="选择当页" type="checkbox" :checked="all" @change="selectPage"></th>
-     <th>{{view==='history'?'源文件路径':'文件名称'}}</th>
-     <th v-if="view==='history'">媒体库目标路径</th>
-     <th v-if="view==='review'">待确认原因</th>
-     <th v-if="view==='queue'">文件大小</th>
-     <th>状态</th><th>更新时间</th><th class="right">{{view==='review'?'顺序 / 操作':'操作'}}</th>
+     <th class="fileCol">{{view==='history'?'源文件路径':'文件名称'}}</th>
+     <th v-if="view==='history'" class="targetCol">媒体库目标路径</th>
+     <th v-if="view==='review'" class="reasonCol">待确认原因</th>
+     <th v-if="view==='queue'" class="sizeCol">文件大小</th>
+     <th class="statusCol">状态</th><th class="timeCol">更新时间</th>
+     <th class="right"><div v-if="view==='review'" class="reviewActions"><span>顺序</span>操作</div><template v-else>操作</template></th>
     </tr></thead>
     <tbody>
      <tr v-for="r in rows" :key="r.id" :class="{chosen:chosen.includes(r.id)}">
       <td class="check" v-if="view==='review'"><input type="checkbox" :aria-label="'选择 '+base(r.source_path)" v-model="chosen" :value="r.id"></td>
-      <td><div class="flex gap-3 items-center">
+      <td class="fileCol"><div class="flex gap-3 items-center">
        <div class="fileIcon"><ico name="film"></ico><img v-if="view==='history'&&r.status==='COMPLETED'&&r.target_path" loading="lazy" :src="'/api/records/'+r.id+'/poster'" alt="" @error="$event.target.hidden=true"></div>
        <div class="min-w-0"><div class="filename" :title="r.source_path">{{view==='history'?r.source_path:base(r.source_path)}}</div>
-       <div class="sub" v-if="view==='review'||view==='history'">{{view==='review'?r.source_path:(r.title||'未匹配')+' · '+bytes(r.file_size)}}</div>
+       <div class="sub" v-if="view==='review'" :title="r.source_path">{{r.source_path.slice(0,-base(r.source_path).length)}}</div>
+       <div class="sub" v-if="view==='history'">{{(r.title||'未匹配')+' · '+bytes(r.file_size)}}</div>
        <div v-if="r.metadata_id" class="sub">{{providers[r.provider]}} #{{r.metadata_id}}</div>
        <div v-if="r.error_msg&&view!=='review'" :class="r.status==='COMPLETED'?'sub':'errorText'">{{r.error_msg}}</div></div>
       </div></td>
@@ -366,12 +441,18 @@
       <td><span :class="['tag',r.status]">{{label(r)}}</span><div class="sub" v-if="retryAt(r)">{{retryAt(r)}} 重试</div></td>
       <td class="muted mono">{{date(r.updated_at)}}</td>
       <td class="right">
-       <template v-if="view==='review'">{{chosen.includes(r.id)?chosen.indexOf(r.id)+1:'—'}}
-        <button v-if="r.status==='MANUAL_REVIEW'&&r.title&&r.metadata_id&&!r.target_path" class="link" :disabled="busy" @click="retry(r)">按原绑定重试</button>
-        <button class="link removeTask" :disabled="busy" @click="dismiss([r.id])">删除任务</button>
-       </template>
+       <div v-if="view==='review'" class="reviewActions">
+        <span class="mono">{{chosen.includes(r.id)?chosen.indexOf(r.id)+1:'—'}}</span>
+        <div>
+         <button v-if="r.status==='MANUAL_REVIEW'&&r.title&&r.metadata_id&&!r.target_path" class="link" :disabled="busy" @click="retry(r)">按原绑定重试</button>
+         <button class="link removeTask" :disabled="busy" @click="dismiss([r.id])">删除任务</button>
+        </div>
+       </div>
        <button v-else-if="r.status==='FAILED'" class="link" @click="retry(r)" :disabled="busy">重试</button>
-       <button v-else-if="r.status==='COMPLETED'" class="link" :disabled="!r.can_undo||busy" @click="undo=r" :title="r.can_undo?'回滚此记录':'缺少入库清单，无法安全回滚'"><ico name="undo"></ico>回滚</button>
+       <div v-else-if="r.status==='COMPLETED'" class="historyUndo">
+        <button class="link" :disabled="!r.can_undo||libraryBusy" @click="undo=r" :title="r.can_undo?'回滚此记录':'缺少入库清单，无法安全回滚'"><ico name="undo"></ico>回滚</button>
+        <button class="link" v-if="r.media_type==='tv'&&r.can_undo&&r.metadata_id" :disabled="libraryBusy" @click="planWork(r)">批量回滚</button>
+       </div>
        <a v-else-if="r.status==='MANUAL_REVIEW'" href="#review">去确认</a>
        <span v-else class="muted">—</span>
       </td>
@@ -496,35 +577,105 @@
   <button v-if="serviceState!=='restart'" @click="reloadPage">重新连接</button>
  </section>
 </div>
-<div v-if="binding||undo||preview||job||edit" class="overlay" @click.self="closeDialog">
- <section class="panel dialog" :class="{scanDialog:preview&&!job||binding&&customMap}" role="dialog" aria-modal="true">
+<div v-if="libraryChoice" class="overlay" @click.self="closeDialog">
+ <section class="panel dialog scanDialog" role="dialog" aria-modal="true" aria-labelledby="libraryTitle">
+  <button class="x" @click="closeDialog" aria-label="关闭"><ico name="x"></ico></button>
+  <h2 id="libraryTitle">{{libraryChoice.label}} <span class="count">{{libraryChoice.plan.items.length}} 条记录</span></h2>
+  <template v-if="libraryChoice.work">
+   <p>{{libraryChoice.work.title}} · {{providers[libraryChoice.request.provider]}} #{{libraryChoice.request.id}}</p>
+   <div class="seasonTabs">
+    <button :class="{active:libraryChoice.request.season!=null}" :disabled="busy" @click="planWork(libraryChoice.work)">仅第 {{libraryChoice.work.season}} 季</button>
+    <button :class="{active:libraryChoice.request.season==null}" :disabled="busy" @click="planWork(libraryChoice.work,true)">整部作品 · 所有季</button>
+   </div>
+   <p class="errorText">将撤回所列在库版本，删除本批独占的 {{libraryChoice.plan.file_count}} 个文件。源视频加入排除管理。其他记录共用的文件和暂存版本会保留。</p>
+  </template>
+  <p v-else-if="libraryChoice.request.action==='clear'" class="warn">只清除主视频已缺失的入库记录和归属信息，保留残留文件。不会加入排除，后续自动扫描可能重新入库。若想保留原有文件并补齐缺失，请改用修复。</p>
+  <template v-else>
+   <p>按原入库路径和绑定补齐 {{libraryChoice.plan.file_count}} 个文件。已有文件保留不变。每条记录单独核验和提交，失败原因可在通知中心查看。</p>
+   <p class="warn" v-if="data.paused">队列已暂停，请恢复队列后再修复。</p>
+  </template>
+  <div class="restoreFiles">
+   <div v-for="item in libraryChoice.plan.items" :key="item.record.id">
+    <strong>#{{item.record.id}} · {{item.record.title}}</strong>
+    <span v-if="item.missing_video" class="warn">　视频已缺失</span>
+    <div class="path">{{item.record.target_path}}</div>
+    <div class="path muted">来源　{{item.record.source_path}}</div>
+    <details v-if="item.paths.length"><summary>涉及 {{item.paths.length}} 个文件</summary><div class="path" v-for="p in item.paths">{{p}}</div></details>
+   </div>
+  </div>
+  <div class="restoreActions"><button @click="closeDialog" :disabled="busy">取消</button>
+   <button :class="libraryChoice.request.action==='repair'?'primary':'destructive'" :disabled="libraryBusy||(data.paused&&libraryChoice.request.action==='repair')" @click="startLibrary">确认{{libraryChoice.label}}</button>
+  </div>
+ </section>
+</div>
+<div v-if="binding||undo||preview||job||edit||restoreChoice" class="overlay" @click.self="closeDialog">
+ <section class="panel dialog" :class="{scanDialog:!restoreChoice&&(preview||binding&&customMap)}" role="dialog" aria-modal="true">
   <button v-if="!job" class="x" @click="closeDialog" aria-label="关闭"><ico name="x"></ico></button>
   <template v-if="job">
    <h2>{{({scan:'正在核对下载清单',inspect:'正在预演入库',submit:'正在重新校验所选文件',commit:'正在提交任务'})[job.stage]}}</h2>
    <div class="scanWait" aria-live="polite">
     <progress v-if="job.total" :max="job.total" :value="job.current"></progress><progress v-else></progress>
-    <div class="path">{{job.name||'请稍候…'}} <span v-if="job.total" class="muted">　{{job.current||0}} / {{job.total}}{{job.stage==='scan'?' 个种子':' 个文件'}}</span><span v-else-if="job.current">　已检查 {{job.current}} 个视频</span></div>
+    <template v-if="job.stage==='inspect'||job.stage==='submit'">
+     <div class="scanCounts">
+      <strong>已核对 {{job.current||0}} / {{job.total}} 个文件</strong>
+      <span v-if="job.failed" class="errorText">{{job.failed}} 个失败或冲突</span>
+      <span v-if="job.review" class="warn">{{job.review}} 个需确认</span>
+      <span class="muted">已用 {{job.elapsed||0}} 秒</span>
+     </div>
+     <div class="scanStep" v-for="work in job.active" :key="work.ref">
+      <span class="path" :title="work.name">{{work.name}}</span>
+      <span :class="work.elapsed>=8?'warn':'accepted'">{{work.phase}} · {{work.elapsed}} 秒</span>
+     </div>
+     <div v-if="!job.active?.length" class="muted">{{job.name||'正在核对文件…'}}</div>
+     <p class="sub">单次网络请求最多等待 8 秒。{{job.stage==='inspect'?'取消会保留已完成的预演结果，不会入队。':'任一文件复核失败，整批都不会入队。'}}</p>
+    </template>
+    <div v-else class="path">{{job.name||'请稍候…'}} <span v-if="job.total" class="muted">　{{job.current||0}} / {{job.total}}{{job.stage==='scan'?' 个种子':' 个文件'}}</span><span v-else-if="job.current">　已检查 {{job.current}} 个视频</span></div>
    </div>
    <button v-if="job.stage!=='commit'" :disabled="canceling||!job.id" @click="cancelScan">{{canceling?'正在取消…':'取消操作'}}</button>
   </template>
+  <template v-else-if="restoreChoice">
+   <h2>{{restoreChoice.rules===restoreChoice.items.length?'单次放行':'取消排除'}} <span class="count">{{restoreChoice.items.length}} 个文件</span></h2>
+   <div class="restoreFiles">
+    <div v-for="i in restoreChoice.items" :key="i.restore_id"><strong>{{base(i.path)}}</strong> · {{bytes(i.size)}}<div class="path muted">{{i.path}}</div><span class="warn">{{i.reason}}</span></div>
+   </div>
+   <p v-if="restoreChoice.rules" class="warn">其中 {{restoreChoice.rules}} 个视频由规则自动过滤，本次可手动放行。请先核对特典、样片及小视频。</p>
+   <p>重新预演只检查所选文件，确认入队后才会解除排除。直接入队会跳过预演，交给队列正常识别。</p>
+   <p v-if="!restoreChoice.rules" class="sub">仅取消排除后，文件会重新参与后续扫描，自动扫描可能将其入队。特典和小视频仍受过滤规则限制。</p>
+   <p v-if="!data.destination" class="warn">请先设置整理目标以启用重新预演。</p>
+   <div class="restoreActions">
+    <button @click="closeDialog" :disabled="busy">返回</button>
+    <button v-if="!restoreChoice.rules" :disabled="busy" @click="applyRestore('only')">仅取消排除</button>
+    <button :disabled="busy" @click="applyRestore('submit')">直接入队</button>
+    <button class="primary" :disabled="busy||!data.destination" @click="applyRestore('inspect')">重新预演</button>
+   </div>
+  </template>
   <template v-else-if="preview">
    <h2>入库预览 <span class="count">{{preview.count}} 个候选</span></h2>
-   <p>勾选后可联网预演，查看来源、目标和替换清单。直接入队会按正常流程刮削。未勾选项仍受自动扫描设置影响。</p>
+   <p v-if="preview.restore?.length" class="warn">仅展示本次放行的文件。提交后只解除勾选项的排除，关闭预演不改变排除记录。</p>
+   <p v-else>勾选后可联网预演，查看来源、目标和替换清单。直接入队会按正常流程刮削。未勾选项仍受自动扫描设置影响。</p>
    <details v-if="preview.qb" class="qbReport"><summary>qBittorrent 已完成 {{preview.qb.total}} 个种子 · 部分可用 {{preview.qb.partial}} 个 · 失败 {{preview.qb.failed}} 个</summary>
     <div class="path">符合筛选条件 {{preview.qb.eligible}} 个</div><div class="path" v-for="warning in preview.qb.warnings">{{warning}}</div>
    </details>
    <div class="scanTools">
     <input v-model.trim="previewQuery" type="search" aria-label="筛选预览" placeholder="搜索文件、作品、目标或原因" @input="previewLimit=60">
-    <select v-model="previewFilter" @change="previewLimit=60" aria-label="预览状态"><option value="all">全部 ({{preview.items.length}})</option><option value="candidate">可勾选</option><option value="selected">已勾选 ({{scanRefs.length}})</option><option value="problems">需核对</option><option value="skipped">已跳过 ({{preview.items.length-preview.count}})</option></select>
+    <select v-model="previewFilter" @change="previewLimit=60" aria-label="预览状态"><option value="all">全部 ({{preview.items.length}})</option><option value="candidate">可勾选</option><option value="selected">已勾选 ({{scanRefs.length}})</option><option value="problems">需核对</option><option value="skipped">已跳过 ({{preview.items.length-preview.count}})</option><option value="excluded">可恢复 ({{restorableCount}})</option></select>
    </div>
-   <div class="scanSelection">
+   <div class="scanSelection" v-if="previewFilter==='excluded'">
+    <label><input type="checkbox" :checked="allExcludedSelected" :disabled="!visibleExclusions.length" @change="toggleExclusions">全选可恢复项 ({{visibleExclusions.length}})</label>
+    <button class="link" :disabled="!restoreMarked.length" @click="restoreMarked=[]">清空选择</button>
+    <button class="primary batchRestore" :disabled="busy||!selectedExclusions.length" @click="chooseRestore(selectedExclusions)">取消排除 / 放行 ({{selectedExclusions.length}})</button>
+   </div>
+   <div class="scanSelection" v-else>
     <label><input type="checkbox" :checked="selectedVisible" :disabled="!visibleRefs.length" @change="selectVisible"> 全选筛选结果 ({{visibleRefs.length}})</label>
     <button class="link" :disabled="!scanRefs.length" @click="scanRefs=[]">清空选择</button>
+    <button v-if="restorableCount" class="link" @click="previewFilter='excluded';previewLimit=60">可恢复 ({{restorableCount}})</button>
     <span v-if="scanSummary.blocked" class="warn">{{scanSummary.blocked}} 个已拦截</span>
+    <button class="link" v-if="retryPreviewRefs.length" :disabled="busy" @click="scanAction('inspect',false,true)">重试筛选中的失败项 ({{retryPreviewRefs.length}})</button>
    </div>
    <div class="previewList">
-    <div v-for="i in previewRows.slice(0,previewLimit)" :key="i.path" class="previewItem" :class="{picked:scanRefs.includes(i.ref)}">
-     <input type="checkbox" :aria-label="'选择 '+base(i.path)" :value="i.ref" v-model="scanRefs" :disabled="!canSelect(i)">
+    <div v-for="i in previewRows.slice(0,previewLimit)" :key="i.path" class="previewItem" :class="{picked:i.restore_id?restoreMarked.includes(i.restore_id):scanRefs.includes(i.ref)}">
+     <input v-if="previewFilter==='excluded'" type="checkbox" :aria-label="'恢复 '+base(i.path)" :value="i.restore_id" v-model="restoreMarked">
+     <input v-else type="checkbox" :aria-label="'选择 '+base(i.path)" :value="i.ref" v-model="scanRefs" :disabled="!canSelect(i)">
      <div class="scanBody">
       <strong>{{base(i.path)}} <span class="muted">{{bytes(i.size)}}</span></strong>
       <div class="path muted">{{i.path.slice(0,-base(i.path).length)}}</div>
@@ -539,12 +690,13 @@
       </template>
       <div v-else class="path">{{i.match}} <span class="muted" v-if="i.folder">· 预计 {{i.folder}}</span></div>
      </div>
-     <span class="stateChip" :class="{problem:!i.reason&&(!canSelect(i)||scanSummary.collisions.has(i.ref)),complete:i.detail?.action==='new',warn:i.detail?.action==='replace'||i.detail?.action==='review'}">{{scanLabel(i)}}</span>
+     <button v-if="i.restore_id" class="link restoreLink" :disabled="busy" @click="chooseRestore([i])">{{i.kind==='rule'?'单次放行':'取消排除'}}</button>
+     <span v-else class="stateChip" :class="{problem:!i.reason&&(!canSelect(i)||scanSummary.collisions.has(i.ref)),complete:i.detail?.action==='new',warn:i.detail?.action==='replace'||i.detail?.action==='review'}">{{scanLabel(i)}}</span>
     </div>
     <p v-if="!previewRows.length">没有符合条件的视频</p>
     <button v-if="previewRows.length>previewLimit" @click="previewLimit+=60">显示更多</button>
    </div>
-   <div class="scanFoot">
+   <div class="scanFoot" v-if="previewFilter!=='excluded'">
     <div><strong>已选 {{scanRefs.length}} 个 · 约 {{bytes(scanSummary.bytes)}}</strong>
      <div class="sub">{{scanSummary.unchecked?scanSummary.unchecked+' 个未完整预演，仅计视频大小':'包含字幕和元数据，未扣减被替换文件'}}</div>
      <div v-if="preview.available!=null" class="sub" :class="{warn:scanSummary.bytes>preview.available}">目标可用 {{bytes(preview.available)}}{{scanSummary.bytes>preview.available?' · 预计写入量超过可用空间':''}}</div>
@@ -580,7 +732,7 @@
   </template>
   <template v-else>
    <h2>匹配元数据 <span class="count">{{chosen.length}} 个文件</span></h2>
-   <form @submit.prevent="search" class="flex gap-2 flex-wrap">
+   <form @submit.prevent="search" class="gap-2">
     <select v-model="provider" aria-label="刮削来源" @change="resetMatch();drafts.forEach(row=>row.mid='')" :disabled="busy"><option v-for="(name,key) in providers" :value="key">{{name}}</option></select>
     <select v-model="kind" aria-label="类型" @change="resetMatch"><option value="movie" :disabled="chosen.length>1">电影</option><option value="tv">剧集</option></select>
     <select v-model="byID" aria-label="搜索方式" @change="resetMatch"><option :value="false">关键词</option><option :value="true">条目 ID</option></select>

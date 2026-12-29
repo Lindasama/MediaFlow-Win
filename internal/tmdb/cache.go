@@ -84,7 +84,11 @@ func (c *responseCache) lookup(ctx context.Context, key string, load func() ([]b
 		data, expires = c.disk.Read(key)
 	}
 	if data == nil {
-		data, err = load()
+		if p, ok := ctx.Value(previewKey{}).(previewStep); ok {
+			data, err = p.batch.load(ctx, key, load)
+		} else {
+			data, err = load()
+		}
 		if err == nil {
 			ttl := 6 * time.Hour
 			if strings.HasPrefix(key, "art:") {

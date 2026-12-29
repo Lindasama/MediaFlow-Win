@@ -120,25 +120,33 @@ func (s *Store) Files(ctx context.Context, id int64) (files []PublishedFile, err
 
 func (s *Store) Forget(ctx context.Context, id int64, target string) error {
 	return s.fileTransaction(ctx, id, RemoveFiles, func(tx *sql.Tx) error {
-		if err := detach(ctx, tx, id); err != nil {
-			return err
-		}
-		// Suppress the exact fingerprint on fallback scans. An explicit webhook
-		// may discover it again, as may any new version with a different size.
+		return forgetRecord(ctx, tx, id, target, true)
+	})
+}
+
+func forgetRecord(ctx context.Context, tx *sql.Tx, id int64, target string, exclude bool) error {
+	if err := detach(ctx, tx, id); err != nil {
+		return err
+	}
+	// Suppress the exact fingerprint on fallback scans. An explicit webhook
+	// may discover it again, as may any new version with a different size.
+	if exclude {
 		if _, err := tx.ExecContext(ctx, `INSERT OR REPLACE INTO scan_exclusions(key,value) SELECT 'undone:'||fingerprint,'1' FROM media_records WHERE id=?`, id); err != nil {
 			return err
 		}
-		result, err := tx.ExecContext(ctx, "DELETE FROM media_records WHERE id=? AND status=? AND target_path=?", id, Completed, target)
-		if err != nil {
-			return err
-		}
-		n, err := result.RowsAffected()
-		if err != nil {
-			return err
-		}
-		if n != 1 {
-			return sql.ErrNoRows
-		}
-		return nil
-	})
+	} else if _, err := tx.ExecContext(ctx, `DELETE FROM scan_exclusions WHERE key COLLATE media_path IN (SELECT 'undone:'||fingerprint FROM media_records WHERE id=?1 UNION ALL SELECT 'dismissed:'||fingerprint FROM media_records WHERE id=?1)`, id); err != nil {
+		return err
+	}
+	result, err := tx.ExecContext(ctx, "DELETE FROM media_records WHERE id=? AND status=? AND target_path=?", id, Completed, target)
+	if err != nil {
+		return err
+	}
+	n, err := result.RowsAffected()
+	if err != nil {
+		return err
+	}
+	if n != 1 {
+		return sql.ErrNoRows
+	}
+	return nil
 }

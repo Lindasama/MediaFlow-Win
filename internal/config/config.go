@@ -46,6 +46,7 @@ type Config struct {
 	Layout         string            `json:"library_layout"`
 	AutoArchive    bool              `json:"auto_archive"`
 	AutoUpgradeBD  bool              `json:"auto_upgrade_bd"`
+	AutoRepair     bool              `json:"auto_repair"`
 	RetentionDays  int               `json:"version_retention_days"`
 	LocalRoot      string            `json:"local_root"`
 	Provider       string            `json:"metadata_provider"`

@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"os"
 	"sort"
 	"strings"
 	"time"
@@ -21,6 +22,8 @@ type seasonCheck struct {
 	At        time.Time
 	Broadcast tmdb.Broadcast
 	Issue     string
+	Losses    map[int64]bool `json:",omitempty"` // true if the video itself is absent
+	FileIssue string         `json:",omitempty"`
 }
 
 func (e *Engine) checkKey(k database.SeasonKey) string {
@@ -42,18 +45,28 @@ func (e *Engine) lastCheck(ctx context.Context, db *database.Store, k database.S
 	return c, nil
 }
 
-func (e *Engine) saveCheck(ctx context.Context, db *database.Store, k database.SeasonKey, b tmdb.Broadcast, queried bool, problem error) error {
+func (e *Engine) saveCheck(ctx context.Context, db *database.Store, k database.SeasonKey, b tmdb.Broadcast, queried bool, problem error, checked *seasonCheck) error {
 	c := seasonCheck{At: time.Now().UTC(), Broadcast: b}
-	if !queried {
+	if !queried || checked == nil {
 		last, err := e.lastCheck(ctx, db, k)
 		if err != nil {
 			return err
 		}
-		c.Broadcast = last.Broadcast
+		if !queried {
+			c.Broadcast = last.Broadcast
+		}
+		if checked == nil {
+			checked = &last
+		}
 	}
+	c.Losses, c.FileIssue = checked.Losses, checked.FileIssue
 	if problem != nil {
 		c.Issue = problem.Error()
 	}
+	return e.storeCheck(ctx, db, k, c)
+}
+
+func (e *Engine) storeCheck(ctx context.Context, db *database.Store, k database.SeasonKey, c seasonCheck) error {
 	data, err := json.Marshal(c)
 	if err != nil {
 		return err
@@ -61,7 +74,63 @@ func (e *Engine) saveCheck(ctx context.Context, db *database.Store, k database.S
 	return db.SaveSettings(ctx, map[string]string{e.checkKey(k): string(data)})
 }
 
+// Inspect every episode even if the first receipt is missing. Keep file
+// diagnostics separate from network and broadcast errors.
+func (e *Engine) inspectSeason(ctx context.Context, db *database.Store, items []publication, c *seasonCheck) error {
+	c.Losses = map[int64]bool{}
+	c.FileIssue = ""
+	var first error
+	for i, p := range items {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		_, err := e.verifyPublication(ctx, db, &items[i])
+		if err == nil {
+			continue
+		}
+		if first == nil {
+			first = fmt.Errorf("E%02d 文件核验失败: %w", p.r.Episode, err)
+			c.FileIssue = first.Error()
+		}
+		if !errors.Is(err, os.ErrNotExist) {
+			continue
+		}
+		files, err := db.Files(ctx, p.r.ID)
+		if err != nil {
+			return err
+		}
+		for _, f := range files {
+			lost, err := e.missing(f.Path, nil)
+			if err != nil {
+				break
+			}
+			if lost {
+				c.Losses[p.r.ID] = f.Path == p.r.Target
+				break
+			}
+		}
+	}
+	return first
+}
+
+func (e *Engine) RefreshLosses(ctx context.Context, db *database.Store, k database.SeasonKey) error {
+	c, err := e.lastCheck(ctx, db, k)
+	if err != nil {
+		return err
+	}
+	groups, err := e.seasonGroups(ctx, db, k)
+	if err != nil {
+		return err
+	}
+	if err = e.inspectSeason(ctx, db, groups[k], &c); err != nil && c.FileIssue == "" {
+		return err
+	}
+	return e.storeCheck(ctx, db, k, c)
+}
+
 type Season struct {
+	RepairIDs  []int64         `json:"repair_ids,omitempty"`
+	LostVideos []int64         `json:"lost_videos,omitempty"`
 	Provider   string          `json:"provider"`
 	ID         int             `json:"id"`
 	Season     int             `json:"season"`
@@ -80,9 +149,11 @@ type Season struct {
 }
 
 type SeasonEpisode struct {
-	Number int    `json:"number"`
-	Folder string `json:"folder"`
-	Path   string `json:"path"`
+	Lost    bool   `json:"lost,omitempty"`
+	Damaged bool   `json:"damaged,omitempty"`
+	Number  int    `json:"number"`
+	Folder  string `json:"folder"`
+	Path    string `json:"path"`
 }
 
 func (e *Engine) describe(k database.SeasonKey, items []publication, c seasonCheck, paused bool) Season {
@@ -107,6 +178,15 @@ func (e *Engine) describe(k database.SeasonKey, items []publication, c seasonChe
 	extra := false
 	for _, p := range items {
 		ep := p.r.Episode
+		lost, damaged := c.Losses[p.r.ID]
+		if damaged {
+			s.RepairIDs = append(s.RepairIDs, p.r.ID)
+		}
+		s.Episodes = append(s.Episodes, SeasonEpisode{Number: ep, Folder: p.group, Path: p.r.Target, Lost: lost, Damaged: damaged})
+		if lost {
+			s.LostVideos = append(s.LostVideos, p.r.ID)
+			continue
+		}
 		seen[ep]++
 		if seen[ep] == 2 {
 			s.Duplicates = append(s.Duplicates, ep)
@@ -115,7 +195,9 @@ func (e *Engine) describe(k database.SeasonKey, items []publication, c seasonChe
 			extra = true
 		}
 		s.Folders[p.group]++
-		s.Episodes = append(s.Episodes, SeasonEpisode{Number: ep, Folder: p.group, Path: p.r.Target})
+	}
+	if c.FileIssue != "" && (len(c.Losses) == 0 || len(s.RepairIDs) > 0) {
+		s.Issue = strings.TrimSpace(s.Issue + "\n" + c.FileIssue)
 	}
 	s.Collected = len(seen)
 	sort.Ints(s.Duplicates)

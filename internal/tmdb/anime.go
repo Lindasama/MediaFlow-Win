@@ -68,6 +68,7 @@ func (c *Client) animeJSON(ctx context.Context, provider, endpoint string, paylo
 			return err
 		}
 	}
+	ReportPreview(ctx, provider+" · 查询动画资料")
 	raw, err := c.cache.get(ctx, endpoint+"\n"+string(body), func() ([]byte, error) {
 		req, err := http.NewRequestWithContext(ctx, method, endpoint, bytes.NewReader(body))
 		if err != nil {

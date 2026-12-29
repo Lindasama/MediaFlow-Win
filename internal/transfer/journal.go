@@ -213,6 +213,52 @@ func (t *fileTxn) finish() error {
 // and source directory before applying even the first recovery action.
 func (e *Engine) validateLog(op database.FileJournal) error {
 	invalid := errors.New("文件操作日志与当前媒体库不符，已保留现场")
+	if op.Kind == database.BatchRemove {
+		// Each undo step must be justified by a specific member, even for a
+		// work spanning several seasons and more than one edition directory.
+		matched := make([]bool, len(op.Steps))
+		libs := map[string]bool{}
+		for _, r := range append([]database.Record{op.Record}, op.Members...) {
+			dir, err := e.library(r)
+			if err != nil {
+				return err
+			}
+			if len(op.Steps) > 0 && (r.Provider != op.Record.Provider || r.MetadataID != op.Record.MetadataID) {
+				return invalid
+			}
+			for _, src := range e.sources {
+				if overlap(src, dir) {
+					return invalid
+				}
+			}
+			libs[dir] = true
+			sub := database.FileJournal{Kind: database.RemoveFiles, Record: r, Libraries: []string{dir}}
+			for i, s := range op.Steps {
+				if !matched[i] && parser.Within(dir, s.From) && allowedFile(r, dir, s.From) {
+					sub.Steps = append(sub.Steps, s)
+					matched[i] = true
+				}
+			}
+			if err = e.validateLog(sub); err != nil {
+				return err
+			}
+		}
+		if len(op.Libraries) != len(libs) {
+			return invalid
+		}
+		for _, dir := range op.Libraries {
+			if !libs[dir] {
+				return invalid
+			}
+			delete(libs, dir)
+		}
+		for _, ok := range matched {
+			if !ok {
+				return invalid
+			}
+		}
+		return nil
+	}
 	lib, err := e.library(op.Record)
 	if err != nil {
 		return err
@@ -227,7 +273,7 @@ func (e *Engine) validateLog(op database.FileJournal) error {
 		if len(op.Libraries) != 2 || !strings.EqualFold(dest, op.Libraries[1]) || !strings.EqualFold(filepath.Dir(lib), filepath.Join(e.root, "Anime", "Serial")) {
 			return invalid
 		}
-	case database.PublishFiles, database.RemoveFiles, database.StashFiles, database.RestoreFiles, database.PurgeFiles:
+	case database.PublishFiles, database.RepairFiles, database.RemoveFiles, database.StashFiles, database.RestoreFiles, database.PurgeFiles:
 		if len(op.Libraries) != 1 || len(op.Members) != 0 {
 			return invalid
 		}
@@ -271,7 +317,7 @@ func (e *Engine) validateLog(op database.FileJournal) error {
 		case s.From == s.To+".part" && op.Kind != database.RemoveFiles:
 			base = s.To
 		case s.To == s.From+".bak" && op.Kind == database.PublishFiles:
-		case s.To == s.From+".undo" && op.Kind != database.PublishFiles:
+		case s.To == s.From+".undo" && op.Kind != database.PublishFiles && op.Kind != database.RepairFiles:
 		case dest != "" && parser.Within(lib, s.From):
 			rel, err := filepath.Rel(lib, s.From)
 			if err != nil || !filepath.IsLocal(rel) || filepath.Join(dest, rel) != s.To {

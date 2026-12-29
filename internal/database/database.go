@@ -152,11 +152,18 @@ func (s *Store) Setting(ctx context.Context, key string) (string, error) {
 // Discover commits the entire batch or none. Duplicate notifications must never
 // rewind running, completed, or pending manual tasks.
 func (s *Store) Discover(ctx context.Context, files []Source) (int64, error) {
-	return s.discover(ctx, files, false, false)
+	return s.discover(ctx, files, false, false, nil)
 }
 
 func (s *Store) DiscoverScan(ctx context.Context, files []Source) (int64, error) {
-	return s.discover(ctx, files, true, false)
+	return s.discover(ctx, files, true, false, nil)
+}
+
+func (s *Store) RestoreSelection(ctx context.Context, files []Source, ids []string) (int64, error) {
+	if len(files) == 0 || len(ids) == 0 {
+		return 0, ErrSelectionChanged
+	}
+	return s.discover(ctx, files, true, true, ids)
 }
 
 var ErrSelectionChanged = errors.New("所选文件已入队或已被排除，请重新扫描")
@@ -167,7 +174,7 @@ func (s *Store) DiscoverSelection(ctx context.Context, files []Source) (int64, e
 	if len(files) == 0 {
 		return 0, errors.New("请先选择候选文件")
 	}
-	return s.discover(ctx, files, true, true)
+	return s.discover(ctx, files, true, true, nil)
 }
 
 func (f Source) fingerprint() string {
@@ -175,29 +182,39 @@ func (f Source) fingerprint() string {
 }
 
 func (s *Store) ScanReason(ctx context.Context, file Source) (string, error) {
+	x, err := s.ScanExclusion(ctx, file)
+	return x.Reason, err
+}
+
+func (s *Store) ScanExclusion(ctx context.Context, file Source) (Exclusion, error) {
 	path, err := parser.Absolute(file.Path)
 	if err != nil {
-		return "", err
+		return Exclusion{}, err
 	}
 	if file.Size < 0 {
-		return "", errors.New("negative file size")
+		return Exclusion{}, errors.New("negative file size")
 	}
 	file.Path = path
 	var reason string
 	err = s.db.QueryRowContext(ctx, `SELECT CASE
-		WHEN EXISTS(SELECT 1 FROM media_records WHERE file_size=?2 AND fingerprint=?1 COLLATE media_path) THEN '已有任务或入库记录'
-		WHEN EXISTS(SELECT 1 FROM scan_exclusions WHERE key GLOB 'dismissed:*' AND key=('dismissed:'||?1) COLLATE media_path) THEN '已删除的待确认任务'
-		WHEN EXISTS(SELECT 1 FROM scan_exclusions WHERE key GLOB 'undone:*' AND key=('undone:'||?1) COLLATE media_path) THEN '已回滚'
+		WHEN EXISTS(SELECT 1 FROM media_records WHERE file_size=?2 AND fingerprint=?1 COLLATE media_path) THEN 'record'
+		WHEN EXISTS(SELECT 1 FROM scan_exclusions WHERE key GLOB 'dismissed:*' AND key=('dismissed:'||?1) COLLATE media_path) THEN 'dismissed'
+		WHEN EXISTS(SELECT 1 FROM scan_exclusions WHERE key GLOB 'undone:*' AND key=('undone:'||?1) COLLATE media_path) THEN 'undone'
 		ELSE '' END`, file.fingerprint(), file.Size).Scan(&reason)
-	return reason, err
+	return file.exclusion(reason), err
 }
 
-func (s *Store) discover(ctx context.Context, files []Source, scan, strict bool) (int64, error) {
+func (s *Store) discover(ctx context.Context, files []Source, scan, strict bool, restore []string) (int64, error) {
 	if len(files) == 0 {
 		return 0, nil
 	}
 	var count int64
 	err := s.transaction(ctx, func(tx *sql.Tx) (err error) {
+		if len(restore) > 0 {
+			if err := restoreExclusions(ctx, tx, restore, files); err != nil {
+				return err
+			}
+		}
 		stmt, err := tx.PrepareContext(ctx, `INSERT INTO media_records(fingerprint,source_path,file_size,status,source_category)
 			SELECT ?1,?2,?3,?4,?5
 			WHERE NOT EXISTS (SELECT 1 FROM media_records WHERE file_size=?3 AND fingerprint=?1 COLLATE media_path)

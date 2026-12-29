@@ -162,6 +162,7 @@ func (c *Client) Prepare(ctx context.Context, source string, manual *Binding) (r
 	if err != nil {
 		return nil, err
 	}
+	ReportPreview(ctx, "生成本地 NFO 与图片")
 	main, err := c.encodeNFO(meta, nil)
 	if err != nil {
 		return nil, err

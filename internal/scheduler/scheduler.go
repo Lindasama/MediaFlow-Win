@@ -19,6 +19,9 @@ import (
 )
 
 type Scheduler struct {
+	library                libraryJobs
+	prepareRepair          transfer.PrepareRepair
+	slots                  chan struct{}
 	cfg                    config.Config
 	polling                sync.Mutex
 	qbCache                qbittorrent.Cache
@@ -38,6 +41,7 @@ type Scheduler struct {
 	mu                     sync.Mutex
 	progress               map[int64]transfer.Progress
 	paused                 bool
+	pauseCount             uint64
 	manualOnly             bool
 }
 
@@ -49,6 +53,7 @@ func New(cfg config.Config, db *database.Store) (*Scheduler, error) {
 		return nil, errors.New("invalid scan interval")
 	}
 	s := &Scheduler{cfg: cfg, db: db, roots: append([]string(nil), cfg.SourcePaths...), interval: time.Duration(cfg.ScanMinutes) * time.Minute,
+		slots:  make(chan struct{}, parallelism),
 		stable: stableWindow, base: 5 * time.Second, wake: make(chan struct{}, 1), progress: make(map[int64]transfer.Progress)}
 	// First launch still accepts notifications and scans before setup is complete.
 	if cfg.Destination() == "" {
@@ -64,6 +69,7 @@ func New(cfg config.Config, db *database.Store) (*Scheduler, error) {
 		return nil, err
 	}
 	s.scrape = scraper.ScrapeRecord
+	s.prepareRepair = scraper.Prepare
 	s.push = engine.TryTransferRecord
 	s.engine = engine
 	s.broadcast = scraper.SeasonBroadcast
@@ -191,6 +197,9 @@ func (s *Scheduler) Scan(ctx context.Context) (int64, error) {
 
 func (s *Scheduler) Pause(value bool) {
 	s.mu.Lock()
+	if value && !s.paused {
+		s.pauseCount++
+	}
 	s.paused = value
 	s.mu.Unlock()
 	s.Wake()
@@ -292,8 +301,12 @@ func (s *Scheduler) maintenanceLoop(ctx context.Context) {
 	}
 	ticker := time.NewTicker(min(s.interval, transfer.RetryDelay))
 	defer ticker.Stop()
+	var previous lossSnapshot
 	for {
 		s.maintain(ctx, database.SeasonKey{}, s.broadcast)
+		if s.cfg.AutoRepair {
+			previous = s.autoRepair(ctx, previous)
+		}
 		select {
 		case <-ctx.Done():
 			return
@@ -355,6 +368,7 @@ func (s *Scheduler) Run(ctx context.Context) error {
 		<-work.Done()
 	}
 	cancel()
+	s.CloseLibraryJobs()
 	<-scanDone
 	<-maintenanceDone
 	if stopRefresh != nil {

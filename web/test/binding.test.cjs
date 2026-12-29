@@ -14,7 +14,7 @@ function consoleState(fetchOverride) {
   }};
   const requests = [];
   vm.runInNewContext(asset('app.js'), {
-    Vue: vue, location: { host: 'localhost' }, URLSearchParams,
+    Vue: vue, location: { host: 'localhost' }, URLSearchParams, setTimeout,
     fetch: fetchOverride || (async (url, opts) => {
       requests.push({url, body: JSON.parse(opts.body)});
       return {status: 200, ok: true, json: async () => ({bound: 3})};
@@ -104,6 +104,186 @@ test('preview selects filtered files and excludes skipped or blocked rows', () =
   s.selectVisible();
   assert.equal(s.scanSummary.collisions.size,0);
   assert.deepEqual(Object.keys(s.scanSummary.checks),['1']);
+});
+
+test('new scan never reuses a previously selected number for a different file',async()=>{
+  const s=consoleState(async()=>({ok:true,status:202,json:async()=>({
+    done:true,plan:{version:'next',items:[{ref:1,path:'New.mkv',size:200}]}
+  })}));
+  s.preview={version:'old',items:[{ref:1,path:'Old.mkv',size:100}]};
+  s.scanRefs=[1];
+  s.closeDialog();
+  s.scan();
+  await s.done;
+  assert.equal(s.preview.items[0].path,'New.mkv');
+  assert.equal(s.scanRefs.length,0);
+  assert.equal(s.scanSummary.bytes,0);
+});
+
+test('cancelling a retry keeps unfinished failures blocked and retryable',async()=>{
+  const s=consoleState(async()=>({ok:true,status:202,json:async()=>({
+    done:true,current:1,error:'扫描已取消',plan:{version:'v',items:[
+      {ref:1,path:'1.mkv',detail:{action:'new',target:'a.mkv',check:'fresh'}},
+      {ref:2,path:'2.mkv'}
+    ]}
+  })}));
+  s.preview={version:'v',items:[1,2].map(ref=>({ref,path:ref+'.mkv',detail:{action:'error',message:'请求超时'}}))};
+  s.scanAction('inspect',false,true);
+  await s.done;
+  assert.deepEqual(Array.from(s.retryPreviewRefs),[2]);
+  assert.equal(s.preview.items[1].detail.message,'请求超时');
+  s.selectVisible();
+  assert.deepEqual(Array.from(s.scanRefs),[1]);
+});
+
+test('temporary polling error resumes the same job without a second submission',async()=>{
+  let posts=0,polls=0;
+  const s=consoleState(async(url,opts)=>{
+    if(opts.method==='POST'){
+      posts++;
+      assert.equal(url,'/api/scan/jobs');
+      return {ok:true,status:202,json:async()=>({id:'job1',done:false})};
+    }
+    assert.equal(url,'/api/scan/jobs/job1');
+    if(++polls===1)throw Error('disconnected');
+    return {ok:true,status:200,json:async()=>({done:true,detected:1})};
+  });
+  s.refresh=async()=>{};
+  s.scanRefs=[1];
+  s.preview={version:'v',items:[{ref:1,path:'1.mkv',size:12,detail:{action:'new',target:'X/1.mkv',check:'valid'}}]};
+  s.scanAction('submit');
+  await s.done;
+  assert.equal(posts,1);
+  assert.equal(polls,2);
+  assert.equal(s.preview,null);
+  assert.equal(s.job,null);
+  assert.equal(s.scanRefs.length,0);
+});
+
+test('retry only filtered preview failures and retain verified choices',async()=>{
+  let posted;
+  const s=consoleState(async(url,options)=>{
+    assert.equal(url,'/api/scan/jobs');
+    posted=JSON.parse(options.body);
+    return {status:202,ok:true,json:async()=>({done:true,plan:{version:'v',items:[
+      {ref:1,path:'a/ok.mkv'},
+      {ref:2,path:'a/retry.mkv',detail:{action:'new',check:'fresh',target:'dest/retry.mkv'}},
+      {ref:3,path:'a/conflict.mkv'},
+      {ref:4,path:'b/retry.mkv'}
+    ]}})};
+  });
+  s.preview={version:'v',items:[
+    {ref:1,path:'a/ok.mkv',detail:{action:'new',check:'ok',target:'dest/ok.mkv'}},
+    {ref:2,path:'a/retry.mkv',detail:{action:'error'}},
+    {ref:3,path:'a/conflict.mkv',detail:{action:'conflict'}},
+    {ref:4,path:'b/retry.mkv',detail:{action:'error'}}
+  ]};
+  s.previewQuery='a/';
+  s.scanRefs=[1];
+  s.scanAction('inspect',false,true);
+  await s.done;
+  assert.deepEqual(posted.selected,[2]);
+  assert.deepEqual(Array.from(s.scanRefs),[1]);
+  assert.equal(s.preview.items[0].detail.check,'ok');
+  assert.equal(s.preview.items[1].detail.check,'fresh');
+  assert.equal(s.preview.items[2].detail.action,'conflict');
+  assert.deepEqual(Array.from(s.retryPreviewRefs),[4]);
+});
+
+test('canceled preview shows completed results and drops stale checks for unfinished items',async()=>{
+  const s=consoleState(async()=>({ok:true,status:202,json:async()=>({
+    done:true,current:1,error:'扫描已取消',plan:{version:'v',items:[
+      {ref:1,path:'1.mkv',size:10,detail:{action:'new',check:'updated',target:'dest/1.mkv'}},
+      {ref:2,path:'2.mkv',size:12}
+    ]}
+  })}));
+  s.scanRefs=[1,2];
+  s.preview={version:'v',items:[{ref:1,path:'1.mkv'},{ref:2,path:'2.mkv',detail:{action:'new',check:'old',target:'dest/2.mkv'}}]};
+  s.scanAction('inspect');
+  await s.done;
+  assert.equal(s.job,null);
+  assert.equal(s.scanSummary.checks[1],'updated');
+  assert.equal(s.scanSummary.checks[2],undefined);
+  assert.equal(s.scanSummary.unchecked,1);
+});
+
+test('exclusion manager filters by reason and path and clears only selected markers',async()=>{
+  const s=consoleState(async(url,opts)=>{
+    assert.equal(url,'/api/exclusions/restore');
+    assert.equal(opts.method,'POST');
+    assert.deepEqual(JSON.parse(opts.body),{ids:['d1','d2']});
+    return {status:200,ok:true,json:async()=>({restored:2})}
+  });
+  s.refresh=async()=>{};
+  s.view='exclusions';
+  s.exclusions=[
+    {restore_id:'d1',kind:'dismissed',path:'Show/01.mkv'},
+    {restore_id:'d2',kind:'dismissed',path:'Show/02.mkv'},
+    {restore_id:'u',kind:'undone',path:'Show/03.mkv'}
+  ];
+  s.excludeQuery='show/';
+  s.excludeKind='dismissed';
+  s.toggleExclusions();
+  assert.equal(s.allExcludedSelected,true);
+  s.chooseRestore(s.selectedExclusions);
+  assert.equal(s.restoreChoice.rules,0);
+  s.applyRestore('only');
+  await s.done;
+  assert.equal(s.restoreChoice,null);
+  assert.equal(s.restoreMarked.length,0);
+  assert.deepEqual(s.exclusions.map(i=>i.restore_id),['u']);
+});
+
+test('restored preview has a separate selection and submits only verified choices',async()=>{
+  const calls=[];
+  const s=consoleState(async(url,opts)=>{
+    assert.equal(url,'/api/scan/jobs');
+    calls.push(JSON.parse(opts.body));
+    return {status:202,ok:true,json:async()=>calls.length===1?{done:true,plan:{
+      version:'restored',restore:['undo','extra'],count:2,items:[
+        {ref:1,path:'A.mkv',size:10,detail:{action:'new',target:'out/a',check:'checked'}},
+        {ref:2,path:'Extras/B.mkv',size:12,detail:{action:'error',message:'failed'}}
+      ]
+    }}:{done:true,detected:1}}
+  });
+  s.refresh=async()=>{};
+  s.preview={version:'old',count:1,items:[
+    {ref:1,path:'other.mkv',detail:{action:'new',target:'wrong',check:'old'}},
+    {restore_id:'undo',path:'A.mkv',kind:'undone',reason:'已回滚'},
+    {restore_id:'extra',path:'Extras/B.mkv',kind:'rule',reason:'附加内容目录'},
+    {path:'done.mkv',reason:'已有任务或入库记录'}
+  ]};
+  s.scanRefs=[1];s.previewFilter='excluded';
+  s.toggleExclusions();
+  assert.equal(s.selectedExclusions.length,2);
+  s.chooseRestore(s.selectedExclusions);
+  s.applyRestore('only');
+  assert.equal(calls.length,0);
+  s.closeDialog();
+  assert.equal(s.preview.version,'old');
+  s.chooseRestore(s.selectedExclusions);
+  s.applyRestore('inspect');await s.done;
+  assert.deepEqual(calls[0],{action:'inspect',full:true,restore:['undo','extra']});
+  assert.deepEqual(Array.from(s.scanRefs),[1]);
+  s.scanAction('submit');await s.done;
+  assert.deepEqual(calls[1],{action:'submit',full:false,version:'restored',selected:[1],checks:{1:'checked'},restore:['undo','extra']});
+  assert.equal(s.preview,null);
+});
+
+test('direct restore from exclusions sends one ID without a previous scan or file paths',async()=>{
+  const requests=[];
+  const s=consoleState(async(url,opts)=>{
+    requests.push({url,body:JSON.parse(opts.body)});
+    return {status:202,ok:true,json:async()=>({done:true,detected:1})}
+  });
+  s.refresh=async()=>{};
+  s.view='exclusions';
+  s.exclusions=[{restore_id:'r',path:'A.mkv',kind:'undone'}];
+  s.scanRefs=[88];
+  s.chooseRestore(s.exclusions);
+  s.applyRestore('submit');
+  await s.done;
+  assert.deepEqual(requests,[{url:'/api/scan/jobs',body:{action:'submit',full:true,restore:['r']}}]);
 });
 
 test('season filtering keeps duplicates separate from missing episodes', () => {
@@ -226,6 +406,18 @@ test('embedded Vue template renders the console, edition and mapping controls',(
   s.closeDialog();
   s.editSeries({name:'编辑测试',title:'原名',key:'abc',season:1,provider:'tmdb'});
   assert.match(render(),/编辑测试/);s.closeDialog();
+  s.view='exclusions';
+  s.exclusions=[{path:'D:/Show/S01E09.mkv',size:1600,kind:'undone',reason:'已回滚',restore_id:'undo'}];
+  assert.match(render(),/已排除文件/);assert.match(render(),/S01E09/);
+  s.chooseRestore(s.exclusions);
+  assert.match(render(),/仅取消排除/);assert.match(render(),/重新预演/);assert.match(render(),/直接入队/);
+  s.closeDialog();
+  s.view='queue';s.preview={count:0,items:[{path:'test.mkv',kind:'rule',size:20,reason:'附加内容',restore_id:'extra'}]};
+  s.previewFilter='excluded';
+  assert.match(render(),/单次放行/);assert.match(render(),/全选可恢复项/);
+  s.chooseRestore(s.preview.items);
+  assert.doesNotMatch(render(),/仅取消排除/);
+  s.closeDialog();s.closeDialog();s.previewFilter='all';
   s.view='seasons';
   s.tracking.items=[{id:20,title:'星旅',provider:'tmdb',season:1,expected:12,collected:10,missing:[5,6],duplicates:[],episodes:[{number:1,path:'Y:/Anime/Serial/Show/E1.mkv',folder:'Serial'}],folders:{Serial:10},state:'missing',broadcast:'已完结',reason:'等待补齐'}];
   assert.match(render(),/5–6/);assert.match(render(),/复查本季/);
@@ -233,6 +425,10 @@ test('embedded Vue template renders the console, edition and mapping controls',(
   assert.match(render(),/预演作品/);assert.match(render(),/目标可用/);
   s.job={stage:'inspect',total:2,current:1,name:'test.mkv'};
   assert.match(render(),/正在预演入库/);
+  s.job={stage:'inspect',current:1,total:3,elapsed:17,active:[{name:'Show.S01E02.mkv',ref:2,phase:'TMDB · 获取海报',elapsed:5}]};
+  assert.match(render(),/获取海报/);
+  assert.match(render(),/已核对 1 \/ 3/);
+  assert.match(render(),/Show\.S01E02/);
   s.job=s.preview=null;
   s.view='notifications';
   s.events=[{id:4,kind:'入库',level:'info',message:'示例入库',read:true},{id:6,kind:'失败',level:'error',message:'整理失败',retry:true}];

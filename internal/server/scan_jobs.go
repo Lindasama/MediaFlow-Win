@@ -5,9 +5,9 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"errors"
-	"fmt"
 	"net/http"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -18,6 +18,7 @@ import (
 )
 
 type scanRequest struct {
+	Restore  []string       `json:"restore"`
 	Full     bool           `json:"full"`
 	Action   string         `json:"action"`
 	Version  string         `json:"version"`
@@ -26,19 +27,25 @@ type scanRequest struct {
 }
 
 type scanState struct {
-	ID       string    `json:"id"`
-	Stage    string    `json:"stage"`
-	Done     bool      `json:"done"`
-	Current  int       `json:"current"`
-	Total    int       `json:"total"`
-	Name     string    `json:"name,omitempty"`
-	Error    string    `json:"error,omitempty"`
-	Plan     *scanPlan `json:"plan,omitempty"`
-	Detected int64     `json:"detected"`
+	Active   []scanActivity `json:"active,omitempty"`
+	Elapsed  int64          `json:"elapsed"`
+	Failed   int            `json:"failed"`
+	Reviewed int            `json:"review"`
+	ID       string         `json:"id"`
+	Stage    string         `json:"stage"`
+	Done     bool           `json:"done"`
+	Current  int            `json:"current"`
+	Total    int            `json:"total"`
+	Name     string         `json:"name,omitempty"`
+	Error    string         `json:"error,omitempty"`
+	Plan     *scanPlan      `json:"plan,omitempty"`
+	Detected int64          `json:"detected"`
 }
 
 type scanJob struct {
 	scanState
+	started  time.Time
+	active   map[int]scanActivity
 	cancel   context.CancelFunc
 	finished chan struct{}
 	expires  time.Time
@@ -46,11 +53,13 @@ type scanJob struct {
 
 type scanJobs struct {
 	sync.Mutex
-	closed bool
-	recent []*scanJob
+	fileTimeout time.Duration
+	closed      bool
+	recent      []*scanJob
 }
 
 func (a *App) CloseScans() {
+	a.queue.CloseLibraryJobs()
 	a.health.close()
 	s := &a.scans
 	s.Lock()
@@ -83,6 +92,14 @@ func (a *App) scanStatus(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	state := j.scanState
+	if !state.Done {
+		state.Elapsed = int64(time.Since(j.started) / time.Second)
+	}
+	for _, work := range j.active {
+		work.Elapsed = int64(time.Since(work.started) / time.Second)
+		state.Active = append(state.Active, work)
+	}
+	slices.SortFunc(state.Active, func(a, b scanActivity) int { return a.Ref - b.Ref })
 	s.Unlock()
 	respond(w, 200, state)
 }
@@ -112,12 +129,19 @@ func (a *App) startScan(w http.ResponseWriter, r *http.Request) {
 	}
 	switch req.Action {
 	case "scan":
-		if len(req.Selected) != 0 || len(req.Checks) != 0 {
+		if len(req.Selected) != 0 || len(req.Checks) != 0 || len(req.Restore) != 0 {
 			fail(w, 400, errors.New("扫描不接受文件列表"))
 			return
 		}
 	case "inspect", "submit":
-		if len(req.Selected) == 0 || len(req.Version) != 64 {
+		if len(req.Restore) > 0 {
+			if err := validateRestore(req.Restore); err != nil {
+				fail(w, 400, err)
+				return
+			}
+		}
+		firstRestore := len(req.Restore) > 0 && len(req.Selected) == 0 && req.Version == "" && len(req.Checks) == 0
+		if !firstRestore && (len(req.Selected) == 0 || len(req.Version) != 64) {
 			fail(w, 400, errors.New("缺少勾选项或预览版本"))
 			return
 		}
@@ -141,24 +165,16 @@ func (a *App) startScan(w http.ResponseWriter, r *http.Request) {
 		fail(w, 409, errors.New("已有扫描进行中或服务正在关闭，请稍后重试"))
 		return
 	}
-	// One bounded worker per service, independent of HTTP write deadlines.
+	// One bounded job per service, independent of HTTP write deadlines.
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Minute)
 	state := scanState{ID: hex.EncodeToString(id[:]), Stage: "scan"}
-	j := &scanJob{scanState: state, cancel: cancel, finished: make(chan struct{})}
+	j := &scanJob{scanState: state, cancel: cancel, finished: make(chan struct{}), started: time.Now(), active: make(map[int]scanActivity)}
 	s.recent = append([]*scanJob{j}, s.recent[:min(2, len(s.recent))]...)
 	s.Unlock()
 	go func() {
 		defer close(j.finished)
 		defer cancel()
-		plan, n, err := a.executeScan(ctx, req, func(stage string, current, total int, name string) error {
-			s.Lock()
-			defer s.Unlock()
-			if err := ctx.Err(); err != nil {
-				return err
-			}
-			j.Stage, j.Current, j.Total, j.Name = stage, current, total, name
-			return nil
-		})
+		plan, n, err := a.executeScan(ctx, req, scanProgress{s, j})
 		s.Lock()
 		defer s.Unlock()
 		if err != nil {
@@ -172,6 +188,7 @@ func (a *App) startScan(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		j.Done, j.Plan, j.Detected = true, plan, n
+		j.Elapsed = int64(time.Since(j.started) / time.Second)
 		j.expires = time.Now().Add(10 * time.Minute)
 	}()
 	respond(w, 202, state)
@@ -183,6 +200,7 @@ func (a *App) inspectCandidate(ctx context.Context, src database.Source) (out tr
 		return out, err
 	}
 	defer func() { err = errors.Join(err, p.Cleanup()) }()
+	tmdb.ReportPreview(ctx, "核对字幕、目标路径和文件归属")
 	return a.engine.Preview(ctx, a.db, src, p)
 }
 
@@ -216,8 +234,6 @@ func selection(p *scanPlan, req scanRequest) ([]*scanItem, error) {
 	return items, nil
 }
 
-type scanProgress func(string, int, int, string) error
-
 func (a *App) executeScan(ctx context.Context, req scanRequest, progress scanProgress) (*scanPlan, int64, error) {
 	var progressErr error
 	p, err := a.planProgress(ctx, func(n, total int, name string) {
@@ -225,9 +241,9 @@ func (a *App) executeScan(ctx context.Context, req scanRequest, progress scanPro
 			name = filepath.Base(name)
 		}
 		if progressErr == nil {
-			progressErr = progress("scan", n, total, name)
+			progressErr = progress.update(ctx, "scan", n, total, name)
 		}
-	}, req.Full || req.Action != "scan")
+	}, req.Full || req.Action == "submit" || len(req.Restore) > 0, req.Restore)
 	if progressErr != nil {
 		return nil, 0, progressErr
 	}
@@ -237,72 +253,68 @@ func (a *App) executeScan(ctx context.Context, req scanRequest, progress scanPro
 	if req.Action == "scan" {
 		return &p, 0, ctx.Err()
 	}
+	if len(req.Restore) > 0 && len(req.Selected) == 0 {
+		req.Version = p.Version
+		for _, item := range p.Items {
+			req.Selected = append(req.Selected, item.Ref)
+		}
+	}
 	items, err := selection(&p, req)
 	if err != nil {
 		return nil, 0, err
 	}
-	seen := map[string]bool{}
-	files := make([]database.Source, 0, len(items))
-	for i, item := range items {
-		if err := progress(req.Action, i, len(items), filepath.Base(item.Path)); err != nil {
-			return nil, 0, err
-		}
-		src := p.files[item.Ref-1]
-		files = append(files, src)
-		check, checked := req.Checks[item.Ref]
-		if req.Action == "submit" && !checked {
-			continue
-		}
-		d, err := a.inspectFile(ctx, src)
-		if ctx.Err() != nil {
-			return nil, 0, ctx.Err()
-		}
-		if err != nil {
-			d.Check = ""
-			d.Message = err.Error()
-			switch {
-			case errors.Is(err, transfer.ErrConflict):
-				d.Action = "conflict"
-			case errors.Is(err, tmdb.ErrManualReview):
-				d.Action = "review"
-			default:
-				d.Action = "error"
+	if len(req.Restore) > 0 {
+		for _, item := range items {
+			if err := verifyRestoreSource(p.files[item.Ref-1]); err != nil {
+				return nil, 0, err
 			}
 		}
-		item.Detail = &d
+	}
+	if err = a.inspectSelection(ctx, req, progress, items, p.files); err != nil {
 		if req.Action == "inspect" {
-			continue
+			return &p, 0, err
 		}
-		if err != nil || d.Check != check {
-			return nil, 0, fmt.Errorf("%s 的预演结果已变化，请重新预演", filepath.Base(item.Path))
-		}
-		key := strings.ToLower(d.Target)
-		if seen[key] || d.Edition != "" && seen[d.Edition] {
-			return nil, 0, errors.New("所选文件中有重复目标或同一集的多个版本，请只保留一份")
-		}
-		seen[key] = true
-		if d.Edition != "" {
-			seen[d.Edition] = true
-		}
+		return nil, 0, err
 	}
 	if req.Action == "inspect" {
-		if ctx.Err() != nil {
-			return nil, 0, ctx.Err()
+		if err := progress.update(ctx, "inspect", len(items), len(items), "查询目标可用空间"); err != nil {
+			return &p, 0, err
 		}
 		if available, err := a.engine.AvailableSpace(); err != nil {
 			p.SpaceError = "无法读取目标剩余空间，请手动核对"
 		} else {
 			p.Available = &available
 		}
-		if err := progress("inspect", len(items), len(items), ""); err != nil {
-			return nil, 0, err
-		}
-		return &p, 0, nil
+		return &p, 0, ctx.Err()
 	}
-	if err := progress("commit", len(items), len(items), ""); err != nil {
+	seen := map[string]bool{}
+	var restore []string
+	files := make([]database.Source, 0, len(items))
+	for _, item := range items {
+		files = append(files, p.files[item.Ref-1])
+		if len(p.Restore) > 0 && (item.Kind == "dismissed" || item.Kind == "undone") {
+			restore = append(restore, p.Restore[item.Ref-1])
+		}
+		if d := item.Detail; d != nil {
+			key := strings.ToLower(d.Target)
+			if seen[key] || d.Edition != "" && seen[d.Edition] {
+				return nil, 0, errors.New("所选文件中有重复目标或同一集的多个版本，请只保留一份")
+			}
+			seen[key] = true
+			if d.Edition != "" {
+				seen[d.Edition] = true
+			}
+		}
+	}
+	if err := progress.update(ctx, "commit", len(items), len(items), ""); err != nil {
 		return nil, 0, err
 	}
-	n, err := a.db.DiscoverSelection(ctx, files)
+	var n int64
+	if len(restore) > 0 {
+		n, err = a.db.RestoreSelection(ctx, files, restore)
+	} else {
+		n, err = a.db.DiscoverSelection(ctx, files)
+	}
 	if err == nil && n > 0 {
 		a.queue.Wake()
 	}

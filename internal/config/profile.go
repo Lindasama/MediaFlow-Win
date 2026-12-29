@@ -154,7 +154,7 @@ var parts = []profilePart{
 	{"mappings", []string{"source_paths", "root_ids", "qb_mappings", "qb_remote_root", "emby_path_prefix"}},
 	{"rules", []string{"regex_replacements", "categories", "anime_downloads", "library_layout"}},
 	{"aliases", []string{"aliases"}},
-	{"preferences", []string{"auto_archive", "auto_upgrade_bd", "version_retention_days", "series_memory", "bangumi_aliases", "metadata_provider", "metadata_fallbacks"}},
+	{"preferences", []string{"auto_archive", "auto_upgrade_bd", "auto_repair", "version_retention_days", "series_memory", "bangumi_aliases", "metadata_provider", "metadata_fallbacks"}},
 }
 
 type partData struct {
@@ -241,7 +241,7 @@ func loadProfile(dir string, data []byte) (Config, error) {
 		}
 		for _, k := range part.fields {
 			v, ok := file.Values[k]
-			if !ok && k == "lan_key" && base.Values[k] == nil {
+			if !ok && (k == "lan_key" || k == "auto_repair") && base.Values[k] == nil {
 				continue
 			}
 			if !ok || base.Values[k] != nil {

@@ -58,7 +58,8 @@ type Report struct {
 
 type PollResult struct {
 	Report
-	Files []database.Source
+	Files    []database.Source
+	Filtered []database.Source
 }
 
 type cachedTorrent struct {
@@ -101,6 +102,9 @@ func (s *webSession) completed(ctx context.Context, c config.Config, t torrent, 
 		// Re-fetch before any new candidate can enter the automatic queue.
 		if db != nil && b.reused {
 			for _, f := range files {
+				if ExtraReason(f.Path) != "" {
+					continue
+				}
 				reason, e := db.ScanReason(ctx, f)
 				if e != nil {
 					return nil, e
@@ -257,7 +261,11 @@ send:
 		for _, file := range b.files {
 			key := strings.ToLower(file.Path)
 			if !seen[key] {
-				result.Files = append(result.Files, file)
+				if ExtraReason(file.Path) != "" {
+					result.Filtered = append(result.Filtered, file)
+				} else {
+					result.Files = append(result.Files, file)
+				}
 				seen[key] = true
 			}
 		}
@@ -273,5 +281,6 @@ send:
 		}
 	}
 	sort.Slice(result.Files, func(i, j int) bool { return result.Files[i].Path < result.Files[j].Path })
+	sort.Slice(result.Filtered, func(i, j int) bool { return result.Filtered[i].Path < result.Filtered[j].Path })
 	return result, nil
 }

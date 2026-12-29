@@ -121,6 +121,19 @@ func (c *Client) download(ctx context.Context, endpoint string, limit int64) (da
 
 func (c *Client) fetch(req *http.Request, service string, limit int64) (data []byte, err error) {
 	ctx := req.Context()
+	if p, ok := ctx.Value(previewKey{}).(previewStep); ok {
+		parent := ctx
+		budget := p.batch.timeout()
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(parent, budget)
+		defer cancel()
+		defer func() {
+			if err != nil && parent.Err() == nil && errors.Is(ctx.Err(), context.DeadlineExceeded) {
+				err = fmt.Errorf("%s 预演请求超时（%s），请检查网络或代理后重试", service, budget)
+			}
+		}()
+		req = req.WithContext(ctx)
+	}
 	req.Header.Set("User-Agent", "MediaFlow-Win/1.0 (Windows; personal media organizer)")
 	res, err := c.http.Do(req)
 	if err != nil {
@@ -155,6 +168,14 @@ func (c *Client) fetch(req *http.Request, service string, limit int64) (data []b
 }
 
 func (c *Client) request(ctx context.Context, path string, q url.Values, dst any) error {
+	switch {
+	case strings.HasPrefix(path, "/search/"):
+		ReportPreview(ctx, "TMDB · 搜索片名")
+	case strings.Contains(path, "/season/"):
+		ReportPreview(ctx, "TMDB · 获取分集")
+	default:
+		ReportPreview(ctx, "TMDB · 获取条目")
+	}
 	if q == nil {
 		q = make(url.Values)
 	}
@@ -180,6 +201,11 @@ func (c *Client) request(ctx context.Context, path string, q url.Values, dst any
 var imagePath = regexp.MustCompile(`^/[a-zA-Z0-9_-]+\.jpg$`)
 
 func (c *Client) artwork(ctx context.Context, link string, poster bool, provider string) ([]byte, error) {
+	if poster {
+		ReportPreview(ctx, provider+" · 获取海报")
+	} else {
+		ReportPreview(ctx, provider+" · 获取背景图")
+	}
 	key := fmt.Sprintf("art:%s:%t:%s", provider, poster, link)
 	return c.cache.get(ctx, key, func() ([]byte, error) {
 		req, err := http.NewRequestWithContext(ctx, http.MethodGet, link, nil)

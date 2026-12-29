@@ -118,19 +118,17 @@ func (e *Engine) checkSeason(ctx context.Context, db *database.Store, k database
 	if ctx.Err() != nil {
 		return ctx.Err()
 	}
-	if paused != nil && problem == nil {
-		for i := range items {
-			if _, err := e.verifyPublication(ctx, db, &items[i]); err != nil {
-				problem = fmt.Errorf("E%02d 文件核验失败: %w", items[i].r.Episode, err)
-				break
-			}
-		}
+	var checked *seasonCheck
+	var fileErr error
+	if paused != nil {
+		checked = &seasonCheck{}
+		fileErr = e.inspectSeason(ctx, db, items, checked)
 	}
 	count := 0
 	if e.archive && serial && finished(k.Provider, broadcast) && broadcast.Count <= len(items) {
 		count = broadcast.Count
 	}
-	if problem == nil && (count > 0 || upgrade) && (paused == nil || !paused()) {
+	if problem == nil && fileErr == nil && (count > 0 || upgrade) && (paused == nil || !paused()) {
 		if refresh == nil {
 			return errors.New("缺少媒体库刷新回调")
 		}
@@ -141,8 +139,8 @@ func (e *Engine) checkSeason(ctx context.Context, db *database.Store, k database
 		return errors.Join(failures, ctx.Err())
 	}
 	if query || problem != nil || upgrade {
-		if err := e.saveCheck(ctx, db, k, broadcast, query, failures); err != nil {
-			return errors.Join(failures, err)
+		if err := e.saveCheck(ctx, db, k, broadcast, query, failures, checked); err != nil {
+			return errors.Join(failures, fileErr, err)
 		}
 		if query && len(items) > 0 && finished(k.Provider, broadcast) {
 			season := e.describe(k, items, seasonCheck{Broadcast: broadcast}, false)
@@ -151,7 +149,7 @@ func (e *Engine) checkSeason(ctx context.Context, db *database.Store, k database
 			}
 		}
 	}
-	return failures
+	return errors.Join(failures, fileErr)
 }
 
 // Check the entire season before retiring even one older release.

@@ -99,7 +99,13 @@ func (s *Scheduler) process(ctx context.Context, j *job) (bool, error) {
 	p.SourceCategory = t.Category
 	t.Title = p.Metadata.Title
 	t.Season, t.Episode = p.Parsed.Season, p.Parsed.Episode
+	select {
+	case <-ctx.Done():
+		return false, ctx.Err()
+	case s.slots <- struct{}{}:
+	}
 	result, err := s.push(ctx, s.db, t.ID, p, func(progress transfer.Progress) { s.update(t.ID, progress) })
+	<-s.slots
 	if result.CleanupErr != nil {
 		log.Printf("record %d cleanup: %v", t.ID, result.CleanupErr)
 	}

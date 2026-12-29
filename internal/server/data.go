@@ -121,7 +121,7 @@ func (a *App) dataAction(ctx context.Context, action string, req dataRequest) (a
 		stats, err := cache.New(a.cfg).Inspect(true, true)
 		return stats, true, err
 	case "relocate":
-		if !a.Paused() {
+		if !a.Paused() || a.queue.LibraryStatus().Running {
 			return nil, false, errors.New("重绑下载目录前请暂停调度")
 		}
 		p, _, err := a.db.Relocate(ctx, a.cfg, req.Root, req.To)

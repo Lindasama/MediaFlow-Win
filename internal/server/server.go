@@ -73,6 +73,8 @@ func New(dir string, c config.Config, db *database.Store, q *scheduler.Scheduler
 		m.HandleFunc(route, a.manageData)
 	}
 	a.inspectFile = a.inspectCandidate
+	m.HandleFunc("GET /api/exclusions", a.exclusions)
+	m.HandleFunc("POST /api/exclusions/restore", a.restoreExclusions)
 	m.HandleFunc("POST /api/scan/jobs", a.startScan)
 	m.HandleFunc("GET /api/scan/jobs/{id}", a.scanStatus)
 	m.HandleFunc("DELETE /api/scan/jobs/{id}", a.cancelScan)
@@ -107,6 +109,10 @@ func New(dir string, c config.Config, db *database.Store, q *scheduler.Scheduler
 	m.HandleFunc("GET /api/qb/command", a.command)
 	m.HandleFunc("POST /api/qb/map", a.testMapping)
 	m.HandleFunc("GET /api/health", a.healthCheck)
+	m.HandleFunc("POST /api/library/plan", a.libraryPlan)
+	m.HandleFunc("GET /api/library/jobs", a.libraryJob)
+	m.HandleFunc("POST /api/library/jobs", a.libraryJob)
+	m.HandleFunc("DELETE /api/library/jobs", a.libraryJob)
 	m.HandleFunc("POST /api/health", a.healthCheck)
 	m.HandleFunc("DELETE /api/health", a.healthCheck)
 	m.HandleFunc("GET /api/notifications", a.notifications)
@@ -188,7 +194,7 @@ func (a *App) dashboard(w http.ResponseWriter, r *http.Request) {
 		fail(w, 500, err)
 		return
 	}
-	respond(w, 200, object{"unread": unread, "last_event": last, "local": localConsole(r), "stats": stats, "progress": a.queue.Progress(), "paused": a.queue.Paused(), "metadata_order": a.cfg.MetadataOrder(),
+	respond(w, 200, object{"auto_repair": a.cfg.AutoRepair, "library_job": a.queue.LibraryStatus(), "unread": unread, "last_event": last, "local": localConsole(r), "stats": stats, "progress": a.queue.Progress(), "paused": a.queue.Paused(), "metadata_order": a.cfg.MetadataOrder(),
 		"qb_mode": a.cfg.QBMode, "qb_poll": a.queue.PollStatus(),
 		"maintenance_warning": a.queue.MaintenanceWarning(),
 		"configured":          a.engine != nil && a.cfg.MetadataReady(), "nas": a.cfg.NASRoot, "target_type": a.cfg.TargetType, "destination": a.cfg.Destination(), "provider": a.cfg.Provider, "metadata_ready": a.cfg.MetadataReady(), "emby": a.cfg.EmbyURL != "", "tmdb": a.cfg.TMDBKey != "", "scan_minutes": a.cfg.ScanMinutes})

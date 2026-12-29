@@ -32,6 +32,8 @@ type FileStep struct {
 
 const (
 	PublishFiles = "publish"
+	RepairFiles  = "repair"
+	BatchRemove  = "batch-remove"
 	ArchiveFiles = "archive"
 	RemoveFiles  = "remove"
 	StashFiles   = "stash"
@@ -144,6 +146,9 @@ func (s *Store) fileTransaction(ctx context.Context, id int64, kind string, fn f
 		var op FileJournal
 		err := getJSON(ctx, tx, key, &op)
 		if errors.Is(err, sql.ErrNoRows) {
+			if kind == RepairFiles || kind == BatchRemove {
+				return errors.New("缺少媒体库操作日志，取消提交")
+			}
 			return fn(tx)
 		}
 		if err != nil {

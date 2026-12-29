@@ -214,7 +214,7 @@ func (a *App) backups(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if id := r.PathValue("id"); id != "" {
-		if !a.queue.Paused() {
+		if !a.queue.Paused() || a.queue.LibraryStatus().Running {
 			fail(w, 409, errors.New("请先暂停队列并等待任务完成"))
 			return
 		}

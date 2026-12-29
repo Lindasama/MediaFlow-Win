@@ -14,6 +14,73 @@ import (
 	"mediaflow/internal/transfer"
 )
 
+func (a *App) libraryPlan(w http.ResponseWriter, r *http.Request) {
+	var req transfer.LibraryRequest
+	if !decode(w, r, &req) {
+		return
+	}
+	if err := req.Validate(); err != nil {
+		fail(w, 400, err)
+		return
+	}
+	if a.engine == nil || a.queue.LibraryStatus().Running {
+		fail(w, 409, errors.New("请先配置媒体库或等待当前操作完成"))
+		return
+	}
+	if err := http.NewResponseController(w).SetWriteDeadline(time.Now().Add(2 * time.Minute)); err != nil && !errors.Is(err, http.ErrNotSupported) {
+		fail(w, 500, err)
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 110*time.Second)
+	defer cancel()
+	plan, err := a.engine.PlanLibrary(ctx, a.db, req)
+	if err != nil {
+		fail(w, 409, err)
+		return
+	}
+	respond(w, 200, plan)
+}
+
+func (a *App) libraryJob(w http.ResponseWriter, r *http.Request) {
+	switch r.Method {
+	case http.MethodGet:
+		respond(w, 200, a.queue.LibraryStatus())
+	case http.MethodDelete:
+		if err := a.queue.CancelLibrary(r.URL.Query().Get("id")); err != nil {
+			fail(w, 409, err)
+			return
+		}
+		respond(w, 202, a.queue.LibraryStatus())
+	case http.MethodPost:
+		var req transfer.LibraryRequest
+		if !decode(w, r, &req) {
+			return
+		}
+		if err := req.Validate(); err != nil {
+			fail(w, 400, err)
+			return
+		}
+		if !req.Confirm || len(req.Version) != 64 {
+			fail(w, 400, errors.New("请先预览并确认操作"))
+			return
+		}
+		a.configured.Lock()
+		defer a.configured.Unlock()
+		select {
+		case <-a.Changed:
+			fail(w, 409, errors.New("服务正在重载"))
+			return
+		default:
+		}
+		job, err := a.queue.StartLibrary(req)
+		if err != nil {
+			fail(w, 409, err)
+			return
+		}
+		respond(w, 202, job)
+	}
+}
+
 func (a *App) testMapping(w http.ResponseWriter, r *http.Request) {
 	var v struct {
 		Path     string           `json:"path"`

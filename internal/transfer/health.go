@@ -15,9 +15,11 @@ import (
 )
 
 type Finding struct {
-	Kind   string `json:"kind"`
-	Path   string `json:"path"`
-	Advice string `json:"advice"`
+	RecordID int64  `json:"record_id,omitempty"`
+	Video    bool   `json:"video,omitempty"`
+	Kind     string `json:"kind"`
+	Path     string `json:"path"`
+	Advice   string `json:"advice"`
 }
 
 type Health struct {
@@ -34,7 +36,7 @@ func (h *Health) add(kind, path, advice string) {
 	h.Counts[kind]++
 	h.Issues++
 	if len(h.Items) < 1000 {
-		h.Items = append(h.Items, Finding{kind, path, advice})
+		h.Items = append(h.Items, Finding{Kind: kind, Path: path, Advice: advice})
 	}
 }
 
@@ -79,6 +81,12 @@ func (e *Engine) CheckLibrary(ctx context.Context, db *database.Store, progress 
 	held, err := db.HeldEditions(ctx)
 	if err != nil {
 		return h, err
+	}
+	live := make(map[string]int64)
+	for _, f := range files {
+		if len(f.Owners) > 0 {
+			live[strings.ToLower(f.Path)] = f.Owners[0]
+		}
 	}
 	for _, v := range held {
 		files = append(files, v.Stored...)
@@ -190,10 +198,16 @@ func (e *Engine) CheckLibrary(ctx context.Context, db *database.Store, progress 
 			return h, err
 		}
 		f := known[k]
-		if _, err = parser.ReadPath(f.Path); errors.Is(err, os.ErrNotExist) {
-			h.add("文件缺失", f.Path, "先检查共享连接和路径，再从媒体备份恢复。")
-		} else if err != nil {
+		if lost, err := e.missing(f.Path, nil); err != nil {
 			h.add("无法读取", f.Path, err.Error())
+		} else if lost {
+			n := len(h.Items)
+			h.add("文件缺失", f.Path, "请先核对媒体库和共享连接，再从备份恢复。")
+			if id := live[k]; id > 0 && n < len(h.Items) {
+				h.Items[n].RecordID = id
+				h.Items[n].Video = videoName(f.Path)
+				h.Items[n].Advice = "可按原入库清单补齐缺失文件，保留现有文件。"
+			}
 		}
 	}
 	return h, nil

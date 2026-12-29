@@ -1,5 +1,6 @@
 'use strict';
 const icons = {
+ exclusions:'M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0 M5.6 5.6l12.8 12.8',
  health:'M3 12h5l3-8 4 16 3-8h3 M4 7V4h3 M17 20h3v-3',
  bell:'M5 10a7 7 0 1 1 14 0v4l2 3H3l2-3z M10 20a2 2 0 0 0 4 0',
  grid:'M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z',
@@ -24,6 +25,7 @@ const icons = {
 };
 const nav=[
  {key:'queue',name:'传输监控',icon:'grid'},{key:'review',name:'人工确认',icon:'review'},
+ {key:'exclusions',name:'排除管理',icon:'exclusions'},
  {key:'seasons',name:'追番管理',icon:'play'},{key:'editions',name:'版本管理',icon:'film'},
  {key:'history',name:'整理历史',icon:'history'},{key:'health',name:'媒体库体检',icon:'health'},
  {key:'notifications',name:'通知中心',icon:'bell'},{key:'data',name:'数据管理',icon:'nas'},{key:'settings',name:'系统设置',icon:'settings'}
@@ -36,6 +38,7 @@ const groups=[
  ['library_layout','媒体库分类','layout',true,'','动画剧集优先进入 BDrip（蓝光）或 Serial（连载）。放送状态在刮削后确定，不改动下载目录。'],
  ['auto_archive','完结自动归档','switch',true,'','开启后，非蓝光正片先放 Serial。确认本季完结且正片逐集齐全后，将已管理的 Serial 文件移至 WEBrip。含既有入库记录，特典不参与。'],
  ['auto_upgrade_bd','蓝光自动洗版','switch',true,'','核实蓝光、旧版和外挂字幕后，将同作品同季集的唯一旧版转入暂存。可在版本管理中恢复或保留双版。'],
+ ['auto_repair','自动修复缺失文件','switch',true,'','默认关闭。相同媒体库连续两次定时核验确认缺失后，从原下载补齐清单中的文件。也会补回手动删除的作品。暂停队列可暂停自动修复。'],
  ['version_retention_days','旧版保留天数','number',true,'0','0 表示永久保留。设置 1 至 3650 天后，含已暂存的旧版，到期且替代版核实有效时将永久清理。关闭自动洗版不影响此项。'],
  ['local_root','本地媒体库目录','text',true,'D:\\Media','填写本地绝对路径，与下载源目录分开。'],
  ['nas_unc_root','NAS 根目录','text',true,'\\\\192.168.1.100\\Media','请填写 UNC 共享路径，不支持映射盘符。'],
@@ -75,12 +78,16 @@ const fmtBytes=n=>{
 };
 async function api(path,method='GET',body){
  const options={method,cache:'no-store',headers:{'X-MediaFlow':'console','Content-Type':'application/json'},body:body?JSON.stringify(body):undefined};
+ if(method==='GET'&&path.startsWith('scan/jobs/')&&typeof AbortSignal!=='undefined'&&AbortSignal.timeout)options.signal=AbortSignal.timeout(30000);
  let res;
  try{res=await fetch('/api/'+path,options)}
  catch{throw Object.assign(Error('无法连接 MediaFlow 服务'),{network:true})}
  if(res.status===401){location.replace('/login.html'+location.hash);throw Error('请重新登录')}
  let result;
- try{result=await res.json()}catch{throw Error('服务响应格式异常（HTTP '+res.status+'）')}
+ try{result=await res.json()}catch{
+  if(options.signal?.aborted)throw Object.assign(Error('查询进度超时，请检查服务连接'),{network:true});
+  throw Error('服务响应格式异常（HTTP '+res.status+'）')
+ }
  if(!res.ok)throw Error(result?.error||'请求失败（HTTP '+res.status+'）');
  return result;
 }
@@ -89,11 +96,12 @@ const app=Vue.createApp({
  page:1,keyword:'',status:'',rows:[],total:0,chosen:[],serial:0,busy:false,scanning:false,toast:null,
  binding:false,kind:'movie',byID:false,term:'',matches:null,match:null,season:1,start:1,offset:0,undo:null,
  group:0,cfg:null,command:'',series:[],seriesQuery:'',seriesOpen:false,
- health:{},healthKind:'',healthLimit:60,events:[],eventFilter:'all',eventQuery:'',eventLimit:60,marked:[],desktopAlerts:false,lastEvent:null,
+ health:{},healthKind:'',healthLimit:60,repairMarked:[],libraryChoice:null,librarySeen:'',libraryHidden:'',events:[],eventFilter:'all',eventQuery:'',eventLimit:60,marked:[],desktopAlerts:false,lastEvent:null,
  backups:[],backupsOpen:false,mapExample:'',mapResult:null,eventsAt:0,
  storage:null,dataError:'',proposal:null,allowReplace:false,upload:null,rootID:'',newRoot:'',
  edit:null,customMap:false,drafts:[],editionData:{items:[]},editionQuery:'',editionFilter:'all',editionLimit:24,
  job:null,scanRefs:[],previewFilter:'all',canceling:false,
+ exclusions:[],excludedAt:0,excludeQuery:'',excludeKind:'all',excludeLimit:60,restoreMarked:[],restoreChoice:null,
  tracking:{items:[]},seasonQuery:'',seasonFilter:'all',seasonLimit:24,checking:'',seasonsAt:0,
  lan:{},newPassword:'',repeatPassword:'',serviceState:'',preview:null,previewQuery:'',previewLimit:60,hints:{}}),
  computed:{
@@ -133,6 +141,20 @@ const app=Vue.createApp({
    if(!rows[0]?.number)return '无法提取明确集号，将按勾选顺序连续编号，请逐项核对。';
    return rows.some((r,i)=>i&&r.number!==rows[i-1].number+1)?'检测到缺集，已保留集号间隔，请核对下方映射。':'按原集号排序，起始集号和偏移量统一应用到所有文件。'
   },
+  exclusionRows(){
+   const q=this.excludeQuery.trim().toLowerCase();
+   return this.exclusions.filter(x=>(this.excludeKind==='all'||x.kind===this.excludeKind)&&(!q||[x.path,x.reason].join(' ').toLowerCase().includes(q)))
+  },
+  visibleExclusions(){return this.preview?this.previewRows.filter(i=>i.restore_id):this.exclusionRows},
+  restorableCount(){return this.preview?.items.filter(i=>i.restore_id).length||0},
+  selectedExclusions(){
+   const ids=new Set(this.restoreMarked);
+   return (this.preview?.items||this.exclusions).filter(i=>ids.has(i.restore_id))
+  },
+  allExcludedSelected(){
+   const ids=new Set(this.restoreMarked);
+   return !!this.visibleExclusions.length&&this.visibleExclusions.every(i=>ids.has(i.restore_id))
+  },
   previewRows(){
    const q=this.previewQuery.toLowerCase();
    const selected=new Set(this.scanRefs);
@@ -140,6 +162,7 @@ const app=Vue.createApp({
     if(this.previewFilter==='selected'&&!selected.has(i.ref))return false;
     if(this.previewFilter==='candidate'&&!this.canSelect(i))return false;
     if(this.previewFilter==='skipped'&&!i.reason)return false;
+    if(this.previewFilter==='excluded'&&!i.restore_id)return false;
     if(this.previewFilter==='problems'&&!['conflict','error','review'].includes(i.detail?.action)&&!this.scanSummary.collisions.has(i.ref))return false;
     return !q||[i.path,i.match,i.reason,i.folder,i.detail?.title,i.detail?.target,i.detail?.message].join(' ').toLowerCase().includes(q)
    })
@@ -163,6 +186,7 @@ const app=Vue.createApp({
    return {bytes,unchecked,replace,blocked,collisions,checks}
   },
   visibleRefs(){return this.previewRows.filter(i=>this.canSelect(i)).map(i=>i.ref)},
+  retryPreviewRefs(){return this.previewRows.filter(i=>i.ref&&!i.reason&&i.detail?.action==='error').map(i=>i.ref)},
   selectedVisible(){const selected=new Set(this.scanRefs);return !!this.visibleRefs.length&&this.visibleRefs.every(ref=>selected.has(ref))},
   seasonRows(){
    const q=this.seasonQuery.trim().toLowerCase();
@@ -212,6 +236,21 @@ const app=Vue.createApp({
   },
   heldVersions(){return this.editionData.items.flatMap(g=>g.versions.filter(v=>v.held))},
   findings(){return (this.health.report?.items||[]).filter(f=>!this.healthKind||f.kind===this.healthKind)},
+  repairRows(){
+   const groups=new Map();
+   for(const f of this.findings){
+    if(!f.record_id||f.kind!=='文件缺失')continue;
+    if(!groups.has(f.record_id))groups.set(f.record_id,{id:f.record_id,paths:[],video:false});
+    const row=groups.get(f.record_id);
+    row.paths.push(f.path);
+    if(f.video)row.video=true
+   }
+   return [...groups.values()]
+  },
+  repairSelection(){return this.repairRows.filter(row=>this.repairMarked.includes(row.id))},
+  otherFindings(){return this.findings.filter(f=>!f.record_id||f.kind!=='文件缺失')},
+  libraryJob(){return this.data.library_job||{}},
+  libraryBusy(){return this.busy||this.libraryJob.running},
   eventRows(){
    const q=this.eventQuery.trim().toLowerCase();
    return this.events.filter(e=>(this.eventFilter==='all'||this.eventFilter==='unread'&&!e.read||this.eventFilter==='retry'&&e.retry||this.eventFilter==='alerts'&&e.level!=='info')&&(!q||[e.kind,e.message,e.record_id].join(' ').toLowerCase().includes(q)))
@@ -307,6 +346,8 @@ const app=Vue.createApp({
   notify(text,error=false){clearTimeout(this.timer);this.toast={text,error};this.timer=setTimeout(()=>this.toast=null,error?6500:3000)},
   async run(fn){if(this.busy)return;this.busy=true;try{await fn()}catch(e){this.notify(e.message,true)}finally{this.busy=this.scanning=false}},
   async route(){
+   this.libraryChoice=null;this.repairMarked=[];
+   this.restoreChoice=null;this.restoreMarked=[];this.excludedAt=0;this.excludeLimit=60;
    this.proposal=this.storage=this.upload=null;this.allowReplace=false;this.dataError=this.newRoot=this.rootID='';
    this.mapResult=null;this.backupsOpen=false;this.eventsAt=0;this.marked=[];this.health={};this.healthKind='';
    this.view=nav.find(n=>n.key===location.hash.slice(1))?.key||'queue';
@@ -329,18 +370,25 @@ const app=Vue.createApp({
    const seq=++this.serial;
    try{
     const params=new URLSearchParams({view:this.view,page:this.page,status:this.status,q:this.keyword});
-    const requests=[api('dashboard')];
+   const requests=[api('dashboard')];
     const seasons=this.view==='seasons',editions=this.view==='editions';
     if(seasons||editions){if(show||Date.now()-this.seasonsAt>30000)requests.push(api(this.view))}
     else if(this.view==='health'){if(show||this.health.running||!this.health.loaded)requests.push(api('health'))}
     else if(this.view==='notifications'){if(show||Date.now()-this.eventsAt>10000)requests.push(api('notifications'))}
+    else if(this.view==='exclusions'){if(show||Date.now()-this.excludedAt>15000)requests.push(api('exclusions'))}
     else if(!['settings','data'].includes(this.view))requests.push(api('records?'+params));
     const responses=await Promise.allSettled(requests);
     if(seq!==this.serial)return;
     this.offline=responses.every(r=>r.status==='rejected'&&r.reason?.network);
     this.refreshError=this.offline?'':responses.map((r,i)=>r.status==='rejected'?(i?(seasons?'追番列表':editions?'版本列表':this.view==='health'?'体检报告':this.view==='notifications'?'通知列表':'任务列表'):'仪表盘')+'加载失败，'+r.reason.message:'').filter(Boolean).join('。');
     const data=responses[0].value,list=responses[1]?.value;
+    let finished=false;
     if(data){
+     const job=data.library_job;
+     if(job?.running)this.librarySeen=job.id;
+     else if(job?.id&&this.librarySeen===job.id){
+      this.librarySeen='';this.seasonsAt=0;this.excludedAt=0;this.repairMarked=[];finished=true
+     }
      if(this.lastEvent!==null&&data.last_event>this.lastEvent){
       this.eventsAt=0;
       if(this.desktopAlerts&&typeof Notification!=='undefined'&&Notification.permission==='granted'){
@@ -357,8 +405,20 @@ const app=Vue.createApp({
     if(list&&seasons){this.tracking=list;this.seasonsAt=Date.now()}
     else if(list&&editions){this.editionData=list;this.seasonsAt=Date.now()}
     else if(list&&this.view==='health'){this.health={...list,loaded:!list.running}}
+    else if(list&&this.view==='exclusions'){
+     this.exclusions=list.items;this.excludedAt=Date.now();
+     if(!this.preview){
+      const ids=new Set(list.items.map(i=>i.restore_id));
+      this.restoreMarked=this.restoreMarked.filter(id=>ids.has(id))
+     }
+    }
     else if(list&&this.view==='notifications'){this.events=list.items;this.eventsAt=Date.now();this.marked=this.marked.filter(id=>this.events.some(e=>e.id===id))}
     else if(list){this.rows=list.items;this.total=list.total;if(this.page>1&&!this.rows.length){this.page--;return this.refresh()}}
+    if(finished&&this.view==='health'&&!this.health.running){
+     this.health=await api('health','POST',{});
+     this.healthKind='';this.healthLimit=60
+    }
+    if(finished&&this.view==='seasons')this.seasonsAt=0;
     if(show){
      const error=this.offline?'无法连接 MediaFlow 服务':this.refreshError;
      this.notify(error||'已刷新',!!error)
@@ -372,7 +432,35 @@ const app=Vue.createApp({
    const sources=this.cfg.source_paths.split('\n').map(s=>s.trim()).filter(Boolean);
    this.mapResult=await api('qb/map','POST',{path:this.mapExample,sources,mappings:this.cfg.qb_mappings,remote:this.cfg.qb_remote_root})
   })},
+  planWork(row,whole=false){
+   const id=row.metadata_id||row.id;
+   this.planLibrary({action:'undo',provider:row.provider,id,...(whole?{}:{season:row.season})},row)
+  },
+  planLibrary(request,work=null){
+   if(this.libraryBusy)return;
+   const view=this.view;
+   return this.run(async()=>{
+    const plan=await api('library/plan','POST',request);
+    if(this.view===view)this.libraryChoice={request,plan,work,label:{repair:'修复缺失文件',clear:'清除失效记录',undo:request.season==null?'整部回滚':'整季回滚'}[request.action]}
+   })
+  },
+  startLibrary(){
+   const c=this.libraryChoice;
+   if(!c||this.libraryBusy)return;
+   return this.run(async()=>{
+    const job=await api('library/jobs','POST',{...c.request,version:c.plan.version,confirm:true});
+    this.librarySeen=job.id;this.data.library_job=job;this.libraryChoice=null;
+    await this.refresh()
+   })
+  },
+  cancelLibrary(){return this.run(async()=>{
+   const id=this.libraryJob.id;
+   if(!id||!this.libraryJob.running)return;
+   await api('library/jobs?id='+encodeURIComponent(id),'DELETE');
+   this.notify('已请求停止，正在核对文件操作')
+  })},
   checkLibrary(){this.run(async()=>{
+   this.repairMarked=[];
    this.health=await api('health',this.health.running?'DELETE':'POST',{});
    this.healthKind='';this.healthLimit=60
   })},
@@ -471,6 +559,39 @@ const app=Vue.createApp({
   filter(f){this.status=f;this.page=1;this.refresh()},
   changePage(n){this.page+=n;this.refresh()},
   toggle(){this.run(async()=>{const {paused}=await api('queue','POST',{paused:!this.data.paused});this.notify(paused?'已暂停调度，进行中的任务会继续完成':'已恢复队列');await this.refresh()})},
+  toggleExclusions(){
+   const ids=new Set(this.restoreMarked),remove=this.allExcludedSelected;
+   for(const row of this.visibleExclusions)if(remove)ids.delete(row.restore_id);else ids.add(row.restore_id);
+   this.restoreMarked=[...ids]
+  },
+  chooseRestore(items){
+   if(this.busy||!items.length)return;
+   if(items.length>500){this.notify('每次最多处理 500 个文件，请缩小筛选范围',true);return}
+   this.restoreChoice={items:[...items],rules:items.filter(i=>i.kind==='rule').length}
+  },
+  async applyRestore(action){
+   if(this.busy||!this.restoreChoice)return;
+   const ids=this.restoreChoice.items.map(i=>i.restore_id);
+   if(action!=='only'){
+    this.restoreChoice=null;
+    this.scanAction(action,true,false,ids);
+    return
+   }
+   if(this.restoreChoice.rules)return;
+   const fromScan=this.preview&&this.view==='queue';
+   let cleared=false;
+   await this.run(async()=>{
+    const result=await api('exclusions/restore','POST',{ids});
+    cleared=true;
+    this.restoreChoice=null;this.restoreMarked=[];this.excludedAt=0;
+    this.preview=null;this.scanRefs=[];
+    const removed=new Set(ids);
+    this.exclusions=this.exclusions.filter(i=>!removed.has(i.restore_id));
+    this.notify('已取消 '+result.restored+' 个文件的排除，未主动入队');
+    await this.refresh()
+   });
+   if(cleared&&fromScan&&this.view==='queue')this.scan()
+  },
   scan(){this.scanAction('scan')},
   async cancelScan(){
    if(!this.job?.id||this.canceling)return;
@@ -478,10 +599,12 @@ const app=Vue.createApp({
    try{await api('scan/jobs/'+this.job.id,'DELETE')}
    catch(e){this.canceling=false;this.notify(e.message,true)}
   },
-  scanAction(action,full=false){
-   if(action!=='scan'&&(!this.preview||!this.scanRefs.length))return;
-   const refs=[...this.scanRefs];
-   if(action==='submit'){
+  scanAction(action,full=false,retry=false,restore=null){
+   // Candidate numbers only identify files within the current scan.
+   const selected=action==='scan'||restore?[]:[...this.scanRefs];
+   const refs=retry?this.retryPreviewRefs:selected;
+   if(!restore&&action!=='scan'&&(!this.preview||!refs.length))return;
+   if(!restore&&action==='submit'){
     const summary=this.scanSummary;
     if(summary.collisions.size){this.notify('选中了重复目标，请只保留一份',true);return}
     const notes=[];
@@ -492,14 +615,18 @@ const app=Vue.createApp({
    }
    this.run(async()=>{
     const payload={action,full};
+    const origin=this.view;
     if(action==='scan'){
-     this.preview=null;this.scanRefs=[];this.previewQuery='';this.previewFilter='all';this.previewLimit=60
+     this.preview=null;this.scanRefs=[];this.restoreMarked=[];this.previewQuery='';this.previewFilter='all';this.previewLimit=60
+    }else if(restore){
+     payload.restore=restore
     }else{
      payload.version=this.preview.version;payload.selected=refs;
+     if(this.preview.restore?.length)payload.restore=this.preview.restore;
      if(action==='submit')payload.checks=this.scanSummary.checks
     }
     this.scanning=true;this.canceling=false;
-    this.job={stage:'scan',total:refs.length};
+    this.job={stage:'scan',total:restore?.length||refs.length};
     try{
      let job=await api('scan/jobs','POST',payload);
      this.job=job;
@@ -510,22 +637,26 @@ const app=Vue.createApp({
       catch(e){if(!e.network||++retries>4)throw e;continue}
       this.job=job
      }
-     if(job.error)throw Error(job.error);
+     if(job.error&&!(action==='inspect'&&job.plan))throw Error(job.error);
      if(action==='submit'){
-      this.preview=null;this.scanRefs=[];
+      this.preview=null;this.scanRefs=[];this.restoreMarked=[];this.excludedAt=0;
       this.notify('已提交 '+job.detected+' 个文件');await this.refresh();return
      }
-     if(this.view!=='queue')return;
-     const old=new Map((this.preview?.items||[]).filter(i=>i.detail).map(i=>[i.ref,i.detail]));
+     if(this.view!==origin||!['queue','exclusions'].includes(this.view))return;
+     const requested=new Set(refs);
+     const old=new Map((restore?[]:this.preview?.items||[]).filter(i=>i.detail&&(!requested.has(i.ref)||i.detail.action==='error')).map(i=>[i.ref,i.detail]));
      const p=job.plan;
      for(const item of p.items)if(!item.detail&&old.has(item.ref))item.detail=old.get(item.ref);
      p.items.sort((a,b)=>Number(!!a.reason)-Number(!!b.reason));
-     this.preview=p;
+     this.preview=p;this.restoreMarked=[];
+     if(action==='scan'&&origin==='exclusions')this.previewFilter='excluded';
      const allowed=new Set(p.items.filter(i=>this.canSelect(i)).map(i=>i.ref));
-     this.scanRefs=refs.filter(ref=>allowed.has(ref));
+     this.scanRefs=restore?p.items.filter(i=>allowed.has(i.ref)&&i.detail?.check).map(i=>i.ref):selected.filter(ref=>allowed.has(ref));
      if(action==='inspect'){
       this.previewFilter='all';this.previewQuery='';this.previewLimit=60;
-      if(this.scanRefs.length<refs.length)this.notify('已取消勾选冲突或预演失败的文件，请核对原因',true)
+      if(job.error)this.notify(job.error+'，已保留 '+job.current+' 个完成结果，未入队',true);
+      else if(retry)this.notify('已重试 '+refs.length+' 个文件，请核对结果后勾选');
+      else if(this.scanRefs.length<selected.length)this.notify('已取消勾选冲突或预演失败的文件，请核对原因',true)
      }
     }finally{this.job=null;this.canceling=false}
    })
@@ -583,7 +714,12 @@ const app=Vue.createApp({
     r.target=mode==='continuous'?this.start+i+this.offset:r.number?r.number+(mode==='absolute'?this.offset:0):''
    })
   },
-  closeDialog(){if(!this.busy){this.binding=false;this.undo=this.preview=this.edit=null}},
+  closeDialog(){
+   if(this.busy)return;
+   if(this.libraryChoice){this.libraryChoice=null;return}
+   if(this.restoreChoice){this.restoreChoice=null;return}
+   this.binding=false;this.undo=this.preview=this.edit=null;this.restoreMarked=[];this.scanRefs=[]
+  },
   bind(){this.run(async()=>{
    if(this.bindingProblem)throw Error(this.bindingProblem);
    if(this.kind!==this.match.media_type||this.provider!==this.match.provider)throw Error('请重新选择搜索结果');
