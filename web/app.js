@@ -31,6 +31,12 @@ const nav=[
  {key:'notifications',name:'通知中心',icon:'bell'},{key:'data',name:'数据管理',icon:'nas'},{key:'settings',name:'系统设置',icon:'settings'}
 ];
 const providers={tmdb:'TMDB',bangumi:'Bangumi',anilist:'AniList'};
+function proxyDraft(c){
+ return Object.fromEntries(Object.keys(providers).map(p=>{
+  const value=c.provider_proxies?.[p]||'';
+  return [p,{mode:!value?'default':value==='direct'?'direct':'custom',url:value==='direct'?'':value}]
+ }))
+}
 const groups=[
  {name:'目录与扫描',icon:'nas',fields:[
  ['source_paths','下载源目录','area',true,'D:\\Downloads','填写 MediaFlow 能读取的目录，每行一个。WebUI 仅接收这些目录内的文件，跨电脑可填写 NAS 共享路径。'],
@@ -57,7 +63,7 @@ const groups=[
  ['metadata_fallbacks','备用来源顺序','fallback',true,'','未匹配或请求失败时按顺序尝试，未配置密钥的 TMDB 会跳过。已绑定的条目固定使用原来源。'],
  ['bangumi_aliases','使用 Bangumi 别名辅助 TMDB 搜索','switch',true,'','TMDB 标题匹配度不足时，用 Bangumi 核对别名，再以原名和中文名查询 TMDB。即使关闭备用来源也可使用。'],
  ['series_memory','系列指纹记忆','memory',true,'','识别成功后，同目录、同片名、同年份和同季的后续分集会沿用来源、条目和集号偏移。'],
- ['tmdb_api_key','TMDB API Key','password',true],['proxy','HTTP / SOCKS5 代理','text',true,'socks5://127.0.0.1:1080'],
+ ['tmdb_api_key','TMDB API Key','password',true],
  ['regex_replacements','文件名正则替换','area',true,'{}','使用 JSON 对象，键是正则表达式，值是替换文本。'],
  ['aliases','全局别名','area',true,'[]','填写 JSON 数组，例如 [{"canonical":"学生会也有洞！","names":["學生會也有洞！"],"enabled":true}]。仅用于尚未绑定的标题搜索。']]},
  {name:'Emby',icon:'play',fields:[
@@ -69,15 +75,17 @@ const groups=[
  ['backup_hours','自动备份间隔（小时）','number',false,'0','0 表示关闭。首次空闲时备份，历史快照将持续保留。'],
  ['protect_credentials','Windows 当前用户保护','switch',true,'','保护新配置和新快照中的凭据。更换账户前切回便携模式。旧配置、旧库和迁移备份仍可能含有明文。'],
  ['share_mode','识别库共享','share',true,'','在数据管理中手动发布或预览订阅。仅同步目录编号、相对路径和识别信息。'],
- ['share_path','共享文件夹','text',true,'\\\\NAS\\MediaFlow','使用已存在且独立于下载目录、程序和媒体库的文件夹。请只指定一个发布端。']]}
+ ['share_path','共享文件夹','text',true,'\\\\NAS\\MediaFlow','使用已存在且独立于下载目录、程序和媒体库的文件夹。请只指定一个发布端。']]},
+ {name:'刮削网络',icon:'pulse',fields:[]}
 ];
 const states={DETECTED:'等待中',SCRAPING:'刮削中',TRANSFERRING:'传输中',VERIFYING:'校验中',COMPLETED:'已入库',MANUAL_REVIEW:'待确认',FAILED:'失败'};
 const fmtBytes=n=>{
  let i=0;while(n>=1024&&i<5){n/=1024;i++}
  return [n===0?'0':n.toFixed(i===0?0:2),['B','KB','MB','GB','TB','PB'][i]];
 };
-async function api(path,method='GET',body){
+async function api(path,method='GET',body,signal){
  const options={method,cache:'no-store',headers:{'X-MediaFlow':'console','Content-Type':'application/json'},body:body?JSON.stringify(body):undefined};
+ if(signal)options.signal=signal;
  if(method==='GET'&&path.startsWith('scan/jobs/')&&typeof AbortSignal!=='undefined'&&AbortSignal.timeout)options.signal=AbortSignal.timeout(30000);
  let res;
  try{res=await fetch('/api/'+path,options)}
@@ -96,6 +104,7 @@ const app=Vue.createApp({
  page:1,keyword:'',status:'',rows:[],total:0,chosen:[],serial:0,busy:false,scanning:false,toast:null,
  binding:false,kind:'movie',byID:false,term:'',matches:null,match:null,season:1,start:1,offset:0,undo:null,
  group:0,cfg:null,command:'',series:[],seriesQuery:'',seriesOpen:false,
+ proxyDraft:proxyDraft({}),probes:{},probePending:{},showProxy:false,
  health:{},healthKind:'',healthLimit:60,repairMarked:[],libraryChoice:null,librarySeen:'',libraryHidden:'',events:[],eventFilter:'all',eventQuery:'',eventLimit:60,marked:[],desktopAlerts:false,lastEvent:null,
  backups:[],backupsOpen:false,mapExample:'',mapResult:null,eventsAt:0,
  storage:null,dataError:'',proposal:null,allowReplace:false,upload:null,rootID:'',newRoot:'',
@@ -105,6 +114,7 @@ const app=Vue.createApp({
  tracking:{items:[]},seasonQuery:'',seasonFilter:'all',seasonLimit:24,checking:'',seasonsAt:0,
  lan:{},newPassword:'',repeatPassword:'',serviceState:'',preview:null,previewQuery:'',previewLimit:60,hints:{}}),
  computed:{
+  probing(){return Object.keys(this.probePending).length>0},
   current(){return nav.find(n=>n.key===this.view)},
   bindRows(){
    if(this.customMap&&this.kind==='tv')return this.drafts;
@@ -270,6 +280,58 @@ const app=Vue.createApp({
   all(){return this.rows.length&&this.rows.every(r=>this.chosen.includes(r.id))}
  },
  methods:{
+  networkOverrides(only){
+   const overrides={};
+   for(const [key,d] of Object.entries(this.proxyDraft)){
+    if(only&&only!==key)continue;
+    if(d.mode==='direct')overrides[key]='direct';
+    if(d.mode==='custom'){
+     const url=d.url.trim();
+     if(!url||url==='direct')throw Error('请填写 '+providers[key]+' 的独立代理地址');
+     overrides[key]=url
+    }
+   }
+   return overrides
+  },
+  usingProxy(key){
+   const d=this.proxyDraft[key];
+   return d.mode==='custom'||(d.mode==='default'&&!!this.cfg.proxy?.trim())
+  },
+  resetProbes(key){
+   for(const id of key?[key]:Object.keys(providers)){
+    this.probePending[id]?.abort();
+    delete this.probePending[id];
+    delete this.probes[id]
+   }
+  },
+  async diagnose(key,direct=false){
+   if(this.probePending[key]||!this.cfg)return;
+   const kind=direct?'compare':'configured';
+   const controller=new AbortController();
+   this.probePending[key]=controller;
+   const state=this.probes[key]||(this.probes[key]={});
+   state[kind]={pending:true};
+   const timer=setTimeout(()=>controller.abort(),21000);
+   try{
+    const payload={provider:key,direct,proxy:direct?'':this.cfg.proxy?.trim()||'',
+     provider_proxies:direct?{}:this.networkOverrides(key),tmdb_api_key:key==='tmdb'?this.cfg.tmdb_api_key||'':''};
+    const result=await api('metadata/diagnose','POST',payload,controller.signal);
+    if(this.probePending[key]===controller)this.probes[key][kind]=result
+   }catch(e){
+    if(this.probePending[key]===controller)this.probes[key][kind]={error:controller.signal.aborted?'诊断超时，请检查服务连接':e.message}
+   }finally{
+    clearTimeout(timer);
+    if(this.probePending[key]===controller)delete this.probePending[key]
+   }
+  },
+  diagnoseAll(){return Promise.all(Object.keys(providers).map(p=>this.diagnose(p)))},
+  cancelProbes(){
+   for(const key of Object.keys(this.probePending)){
+    this.probePending[key].abort();
+    delete this.probePending[key];
+    for(const [kind,d] of Object.entries(this.probes[key]||{}))if(d.pending)this.probes[key][kind]={error:'已取消'}
+   }
+  },
   bytes(n){return fmtBytes(n).join(' ')},
   canSelect(i){return !!i.ref&&!i.reason&&!['conflict','error'].includes(i.detail?.action)},
   scanLabel(i){return i.reason?'跳过':({new:'新增',replace:'替换视频',conflict:'目标冲突',review:'需确认',error:'预演失败'})[i.detail?.action]||'待预演'},
@@ -346,6 +408,7 @@ const app=Vue.createApp({
   notify(text,error=false){clearTimeout(this.timer);this.toast={text,error};this.timer=setTimeout(()=>this.toast=null,error?6500:3000)},
   async run(fn){if(this.busy)return;this.busy=true;try{await fn()}catch(e){this.notify(e.message,true)}finally{this.busy=this.scanning=false}},
   async route(){
+   this.resetProbes();this.showProxy=false;
    this.libraryChoice=null;this.repairMarked=[];
    this.restoreChoice=null;this.restoreMarked=[];this.excludedAt=0;this.excludeLimit=60;
    this.proposal=this.storage=this.upload=null;this.allowReplace=false;this.dataError=this.newRoot=this.rootID='';
@@ -362,6 +425,8 @@ const app=Vue.createApp({
     try{
      const [c,lan]=await Promise.all([api('settings'),api('lan')]);this.lan=lan;
      this.initialRetention=c.version_retention_days;
+     this.proxyDraft=proxyDraft(c);
+     c.network_retries??=2;
      this.cfg={...c,aliases:JSON.stringify(c.aliases||[],null,2),qb_mappings:c.qb_mappings||[],source_paths:(c.source_paths||[]).join('\n'),categories:(c.categories||[]).join(', '),regex_replacements:JSON.stringify(c.regex_replacements||{},null,2)}
     }catch(e){this.notify(e.message,true)}
    }
@@ -732,6 +797,9 @@ const app=Vue.createApp({
   confirmUndo(){this.run(async()=>{await api('records/'+this.undo.id+'/undo','POST');this.undo=null;this.notify('回滚完成，已保留源文件');await this.refresh()})},
   save(){this.run(async()=>{
    const c={...this.cfg};
+   if(this.probing)throw Error('请等待诊断结束或先取消诊断');
+   c.proxy=c.proxy?.trim()||'';
+   c.provider_proxies=this.networkOverrides();
    try{c.aliases=JSON.parse(c.aliases||'[]')}catch{throw Error('全局别名必须是有效的 JSON 数组')}
    if(!Array.isArray(c.aliases))throw Error('全局别名必须是数组');
    if(c.qb_mappings?.length)c.qb_remote_root='';

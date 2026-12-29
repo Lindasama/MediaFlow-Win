@@ -107,6 +107,38 @@ th.check{width:54px}.check input{display:block}
 .empty{min-height:133px;display:grid;justify-items:center;align-content:center;gap:10px;color:#8794a3;font-size:13px}.empty .ico{width:33px;height:33px;stroke-width:1.25;color:#627181}
 .pager{padding:10px 19px;font-size:12px;color:#94a2b2}.pager button{height:29px}
 .settings,.command{padding:var(--gutter)}.dialog{padding:24px}.settingTabs{margin-bottom:17px}
+.networkSettings .seasonHeading{justify-content:space-between}
+.networkSettings .sub{word-break:normal;margin-bottom:12px}
+.networkJump{margin-top:14px}
+.networkDefaults,.networkControls,.probeLine{display:grid;gap:12px;min-width:0}
+.networkDefaults{grid-template-columns:1.2fr 1fr;gap:20px;margin:20px 0 24px}
+.networkHead{border-top:1px solid var(--line);padding-top:22px}
+.networkRow{padding:17px 0;border-top:1px solid var(--line)}
+.networkRow:last-child{padding-bottom:0}
+.networkControls{grid-template-columns:94px 132px minmax(0,1fr) auto;align-items:center;font-size:14px}
+.networkSettings :is(input,select){min-width:0;width:100%}
+.networkControls small,.probeLine small{display:block;margin-top:4px;font-size:12px}
+.networkControls small{color:var(--muted)}
+.networkActions{display:flex;gap:8px;justify-content:flex-end;flex-wrap:wrap}
+.networkActions button{height:var(--control);padding:0 13px;font-size:13px}
+.networkRow .link{margin-top:10px}
+.probeLine{grid-template-columns:94px repeat(2,minmax(0,1fr));margin-top:12px;padding:13px 0;background:#11171e;border-radius:7px;font-size:12px;line-height:1.55;overflow-wrap:anywhere}
+.probeLine strong{color:var(--muted);padding-left:12px;font-weight:500}
+.probeLine span{margin:0;padding-right:10px;word-break:normal}
+.probeLine span:last-child:nth-child(2){grid-column:2/-1}
+@media(max-width:1050px){
+ .networkControls{grid-template-columns:94px 1fr auto}
+ .networkControls input{grid-row:2;grid-column:2/-1}
+ .networkSpacer{display:none}
+}
+@media(max-width:640px){
+ .networkDefaults,.networkControls,.probeLine{grid-template-columns:minmax(0,1fr)}
+ .networkControls{grid-template-columns:minmax(75px,auto) minmax(0,1fr)}
+ .networkControls input,.networkActions,.probeLine span:last-child:nth-child(2){grid-column:1/-1}
+ .networkActions button{flex:1}
+ .probeLine{padding:12px;gap:6px}
+ .probeLine strong{padding-left:0}
+}
 .command input[type=search]{margin-top:9px}.seriesList{max-height:410px;overflow:auto}.seriesRow{padding:15px 2px;font-size:13px;border-bottom:1px solid #28333b;overflow-wrap:anywhere}.seriesRow strong{font-weight:550}.seriesRow button{flex:none}.seriesRow .sub{margin-top:5px;white-space:normal}
 .settingTabs button{height:36px;font-size:14px;padding:0 18px}.settingTabs .picked{color:var(--mint);background:#1b3433}
 .fields{margin-top:23px}label{display:block;font-size:13px;min-width:0;color:#c8d2dc}label input,label textarea,label select{display:block;margin-top:7px}label span,.hint{display:block;font-size:12px;color:var(--muted);margin-top:6px}

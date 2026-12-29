@@ -78,12 +78,7 @@ func (c *Client) animeJSON(ctx context.Context, provider, endpoint string, paylo
 		if payload != nil {
 			req.Header.Set("Content-Type", "application/json")
 		}
-		if provider == "anilist" {
-			if err = aniGate.wait(ctx); err != nil {
-				return nil, err
-			}
-		}
-		b, err := c.fetch(req, provider, 8<<20)
+		b, err := c.fetch(req, provider, provider, 8<<20)
 		if err != nil {
 			return nil, err
 		}

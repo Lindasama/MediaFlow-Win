@@ -1,0 +1,65 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="1440" height="312" viewBox="0 0 1440 312" role="img" aria-labelledby="title desc">
+  <title id="title">MediaFlow-Win</title>
+  <desc id="desc">Windows 影视与番剧整理工具。下载目录中的视频经整理后复制到媒体库。</desc>
+  <defs>
+    <linearGradient id="bg" x2="1" y2=".3">
+      <stop stop-color="#101720"/><stop offset=".57" stop-color="#101b26"/><stop offset="1" stop-color="#101720"/>
+    </linearGradient>
+    <radialGradient id="pool">
+      <stop stop-color="#25ceb1" stop-opacity=".19"/><stop offset="1" stop-color="#25ceb1" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="fade"><stop offset=".32" stop-color="black"/><stop offset=".76" stop-color="white"/></linearGradient>
+    <mask id="right"><rect width="1440" height="312" fill="url(#fade)"/></mask>
+    <pattern id="grid" width="100" height="50" patternUnits="userSpaceOnUse">
+      <path d="M0 0 100 50M100 0 0 50" fill="none" stroke="#628a98" stroke-opacity=".19"/>
+    </pattern>
+    <linearGradient id="stroke"><stop stop-color="#227d79"/><stop offset=".5" stop-color="#6ef7d6"/><stop offset="1" stop-color="#2fb8af"/></linearGradient>
+    <linearGradient id="deck" x2=".9" y2="1"><stop stop-color="#164648"/><stop offset="1" stop-color="#143139"/></linearGradient>
+    <linearGradient id="tile" x2=".4" y2="1"><stop stop-color="#44dfbd"/><stop offset="1" stop-color="#157f81"/></linearGradient>
+    <linearGradient id="glass" x2=".9" y2="1"><stop stop-color="#40e3bf" stop-opacity=".15"/><stop offset="1" stop-color="#40e3bf" stop-opacity=".4"/></linearGradient>
+    <g id="drive" stroke-linejoin="round" stroke-width="2">
+      <path d="M-118 0 0-59 118 0V25L0 84-118 25Z" fill="#0f2931" stroke="#45b3a5"/>
+      <path d="M0 59 118 0V25L0 84Z" fill="#164244" stroke="#54ccba"/>
+      <path d="M-118 0 0-59 118 0 0 59Z" fill="url(#deck)" stroke="#57d3bd"/>
+      <path d="M-102 21-48 48M-36 54-26 59" fill="none" stroke="#4a898d" stroke-width="4" stroke-linecap="round"/>
+      <path d="M81 31 99 22" stroke="#8ffce0" stroke-width="5" stroke-linecap="round"/>
+    </g>
+    <clipPath id="bounds"><rect width="1440" height="312" rx="25"/></clipPath>
+  </defs>
+  <g clip-path="url(#bounds)">
+    <rect width="1440" height="312" fill="url(#bg)"/>
+    <ellipse cx="1130" cy="157" rx="459" ry="287" fill="url(#pool)"/>
+    <rect width="1440" height="312" fill="url(#grid)" mask="url(#right)"/>
+    <g fill="none" stroke-width="2" stroke-linejoin="round" mask="url(#right)">
+      <path d="M496 348 790 201H875L966 155H1130L1290 75H1330L1530-25" stroke="#236963"/>
+      <path d="M490 302 744 175H865L952 131H1150L1230 91V45L1390-35" stroke="url(#stroke)" stroke-dasharray="5 9"/>
+      <path d="M524 388 850 225H937L1025 181H1187L1299 125H1414L1520 72" stroke="#44918a"/>
+      <path d="M528-31 800 105H880L975 153M1175 196 1339 278H1498" stroke="#6775ad" stroke-opacity=".7"/>
+      <path d="M620-30 850 85H900L1010 140M1158 226 1370 332M1266 201 1371 149H1462" stroke="#40727c"/>
+    </g>
+    <g fill="#57d9bd"><circle cx="744" cy="175" r="5"/><circle cx="875" cy="201" r="4"/><circle cx="1290" cy="75" r="5"/><circle cx="1371" cy="149" r="4"/></g>
+    <g fill="#a7a2fa"><circle cx="800" cy="105" r="4"/><circle cx="1339" cy="278" r="5"/></g>
+    <g transform="translate(1120 181)">
+      <path d="M-162 24 0-57 162 24 0 105Z" fill="#0d222b" stroke="#2e6b6c" stroke-width="2"/>
+      <use xlink:href="#drive"/>
+      <use xlink:href="#drive" y="-35"/>
+      <use xlink:href="#drive" y="-70"/>
+      <path d="M-85-70 0-112.5 85-70 0-27.5Z" fill="#2b6264" stroke="#488e8b" stroke-width="1.5"/>
+      <g transform="translate(0 -109) scale(1 .5) rotate(45)">
+        <rect x="-76" y="-76" width="152" height="152" rx="22" fill="url(#glass)" stroke="#63edd3" stroke-width="3"/>
+        <rect x="-64" y="-64" width="128" height="128" rx="17" fill="url(#tile)"/>
+        <path d="M-23-36Q-23-43-16-39L40-5Q47 0 40 5L-16 39Q-23 43-23 36Z" fill="#dcfff5"/>
+      </g>
+    </g>
+    <g stroke="#6cebd1" stroke-width="5" fill="none" stroke-linecap="round" stroke-linejoin="round">
+      <path d="m890 137 14 7-14 18" opacity=".35"/><path d="m911 126 14 7-14 18" opacity=".7"/><path d="m932 115 14 7-14 18"/>
+    </g>
+    <g transform="translate(80 82) scale(2.35)">
+      <path d="M2 6Q2 2 6 4L28 16Q32 18 28 20L6 32Q2 34 2 30L2 23L12 18L2 13Z" fill="#4de4cb"/>
+      <path d="M12 6Q12 2 16 4L34 15Q37 18 34 21L16 32Q12 34 12 30V25L24 18L12 11Z" fill="#19a79e"/>
+      <path d="M2 13V6Q2 2 6 4L28 16L21 20Z" fill="#76f4dc"/>
+    </g>
+    <text x="184" y="151" fill="#f5f9fc" font-family="Segoe UI,Arial,sans-serif" font-size="84" font-weight="700" letter-spacing="-3">MediaFlow<tspan fill="#5ae2c6">-Win</tspan></text>
+    <text x="87" y="223" font-family="Segoe UI,Microsoft YaHei,Noto Sans CJK SC,sans-serif" font-size="30" letter-spacing="2" fill="#afc6d3">Windows 影视与番剧自动整理工具</text>
+  </g>
+</svg>

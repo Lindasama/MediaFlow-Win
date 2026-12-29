@@ -11,8 +11,47 @@ import (
 
 	"mediaflow/internal/config"
 	"mediaflow/internal/parser"
+	"mediaflow/internal/tmdb"
 	"mediaflow/internal/transfer"
 )
+
+func (a *App) diagnose(w http.ResponseWriter, r *http.Request) {
+	var input struct {
+		Provider  string            `json:"provider"`
+		Proxy     *string           `json:"proxy"`
+		Overrides map[string]string `json:"provider_proxies"`
+		Key       *string           `json:"tmdb_api_key"`
+		Direct    bool              `json:"direct"`
+	}
+	if !decode(w, r, &input) {
+		return
+	}
+	if !config.ValidProvider(input.Provider) {
+		fail(w, 400, errors.New("未知的诊断来源"))
+		return
+	}
+	cfg := a.cfg
+	if input.Proxy != nil {
+		cfg.Proxy = *input.Proxy
+	}
+	if input.Overrides != nil {
+		cfg.ProviderProxies = input.Overrides
+	}
+	if input.Key != nil {
+		cfg.TMDBKey = *input.Key
+	}
+	if _, busy := a.diagnosing.LoadOrStore(input.Provider, true); busy {
+		fail(w, 409, errors.New("该数据源正在诊断，请稍后再试"))
+		return
+	}
+	defer a.diagnosing.Delete(input.Provider)
+	result, err := tmdb.Diagnose(r.Context(), cfg, input.Provider, input.Direct)
+	if err != nil {
+		fail(w, 400, err)
+		return
+	}
+	respond(w, 200, result)
+}
 
 func (a *App) libraryPlan(w http.ResponseWriter, r *http.Request) {
 	var req transfer.LibraryRequest

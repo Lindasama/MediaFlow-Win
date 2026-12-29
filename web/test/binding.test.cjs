@@ -14,7 +14,7 @@ function consoleState(fetchOverride) {
   }};
   const requests = [];
   vm.runInNewContext(asset('app.js'), {
-    Vue: vue, location: { host: 'localhost' }, URLSearchParams, setTimeout,
+    Vue: vue, location: { host: 'localhost' }, URLSearchParams, setTimeout, clearTimeout, AbortController,
     fetch: fetchOverride || (async (url, opts) => {
       requests.push({url, body: JSON.parse(opts.body)});
       return {status: 200, ok: true, json: async () => ({bound: 3})};
@@ -29,6 +29,37 @@ function consoleState(fetchOverride) {
   }
   return state;
 }
+
+test('network diagnosis respects draft routes, cancellation and direct comparison', async () => {
+  const sent=[];
+  const s=consoleState(async(url,opts)=>{
+    assert.equal(url,'/api/metadata/diagnose');
+    const req=JSON.parse(opts.body);
+    sent.push(req);
+    if(req.provider==='bangumi')await new Promise((_,reject)=>opts.signal.addEventListener('abort',()=>reject(Error('cancel'))));
+    return {status:200,ok:true,json:async()=>({route:req.direct?'direct':'custom'})};
+  });
+  s.cfg={tmdb_api_key:'sample-key',proxy:'http://localhost:8899'};
+  s.proxyDraft.anilist={mode:'custom',url:'socks5://localhost:1080'};
+  s.proxyDraft.bangumi.mode='direct';
+  assert.equal(s.usingProxy('bangumi'),false);
+  assert.deepEqual({...s.networkOverrides()},{anilist:'socks5://localhost:1080',bangumi:'direct'});
+  await s.diagnose('anilist');
+  await s.diagnose('anilist',true);
+  assert.equal(s.probes.anilist.configured.route,'custom');
+  assert.equal(s.probes.anilist.compare.route,'direct');
+  assert.equal(sent[0].tmdb_api_key,'');
+  assert.deepEqual(sent[1].provider_proxies,{});
+  assert.equal(sent[1].proxy,'');
+  const pending=s.diagnose('bangumi');
+  assert.equal(s.probing,true);
+  s.cancelProbes();
+  await pending;
+  assert.equal(s.probing,false);
+  assert.equal(s.probes.bangumi.configured.error,'已取消');
+  s.proxyDraft.tmdb.mode='custom';
+  assert.throws(()=>s.networkOverrides(),/独立代理/);
+});
 
 test('records errors keep dashboard live and recover separately from connection loss', async () => {
   let mode = 'invalid';

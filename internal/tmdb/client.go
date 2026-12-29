@@ -11,14 +11,12 @@ import (
 	"image/draw"
 	"image/jpeg"
 	_ "image/png"
-	"io"
 	"maps"
 	"net/http"
 	"net/url"
 	"os"
 	"regexp"
 	"strings"
-	"time"
 
 	"mediaflow/internal/cache"
 	"mediaflow/internal/config"
@@ -33,7 +31,8 @@ type Client struct {
 	seriesMemory               bool
 	bangumiAliases             bool
 	provider, bangumi, anilist string
-	http                       *http.Client
+	clients                    map[string]*http.Client
+	retries                    int
 	api, images, key, tempDir  string
 	appDir, destination        string
 	roots                      []string
@@ -59,18 +58,9 @@ func NewLookup(cfg config.Config) (*Client, error) {
 	if !config.ValidProvider(cfg.Provider) || strings.ContainsAny(key, "\r\n") {
 		return nil, errors.New("invalid or missing tmdb_api_key")
 	}
-	base, ok := http.DefaultTransport.(*http.Transport)
-	if !ok {
-		return nil, errors.New("TMDB requires an HTTP transport")
-	}
-	transport := base.Clone()
-	transport.Proxy = nil
-	if cfg.Proxy != "" {
-		u, err := url.Parse(cfg.Proxy)
-		if err != nil || u.Hostname() == "" || (u.Scheme != "http" && u.Scheme != "https" && u.Scheme != "socks5") {
-			return nil, errors.New("invalid TMDB proxy")
-		}
-		transport.Proxy = http.ProxyURL(u)
+	clients, err := metadataClients(cfg)
+	if err != nil {
+		return nil, err
 	}
 	c := &Client{
 		appDir:         cfg.AppDir,
@@ -79,7 +69,7 @@ func NewLookup(cfg config.Config) (*Client, error) {
 		provider: cfg.Provider, bangumi: "https://api.bgm.tv/v0", anilist: "https://graphql.anilist.co",
 		api: "https://api.themoviedb.org/3", images: "https://image.tmdb.org/t/p",
 		key: key, tempDir: os.TempDir(), replacements: maps.Clone(cfg.Replacements),
-		http: &http.Client{Transport: transport, Timeout: 25 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }},
+		clients: clients, retries: cfg.RetryCount(),
 	}
 	index, err := cfg.AliasIndex()
 	if err != nil {
@@ -116,55 +106,7 @@ func (c *Client) download(ctx context.Context, endpoint string, limit int64) (da
 	if err != nil {
 		return nil, errors.New("invalid TMDB endpoint")
 	}
-	return c.fetch(req, "TMDB", limit)
-}
-
-func (c *Client) fetch(req *http.Request, service string, limit int64) (data []byte, err error) {
-	ctx := req.Context()
-	if p, ok := ctx.Value(previewKey{}).(previewStep); ok {
-		parent := ctx
-		budget := p.batch.timeout()
-		var cancel context.CancelFunc
-		ctx, cancel = context.WithTimeout(parent, budget)
-		defer cancel()
-		defer func() {
-			if err != nil && parent.Err() == nil && errors.Is(ctx.Err(), context.DeadlineExceeded) {
-				err = fmt.Errorf("%s 预演请求超时（%s），请检查网络或代理后重试", service, budget)
-			}
-		}()
-		req = req.WithContext(ctx)
-	}
-	req.Header.Set("User-Agent", "MediaFlow-Win/1.0 (Windows; personal media organizer)")
-	res, err := c.http.Do(req)
-	if err != nil {
-		if ctx.Err() != nil {
-			return nil, ctx.Err()
-		}
-		// url.Error includes the complete query, including the API key.
-		var u *url.Error
-		if errors.As(err, &u) {
-			return nil, fmt.Errorf("%s request: %w", service, u.Err)
-		}
-		return nil, fmt.Errorf("%s request failed", service)
-	}
-	defer func() { err = errors.Join(err, res.Body.Close()) }()
-	if res.StatusCode != http.StatusOK {
-		if service == "anilist" && res.StatusCode == 429 {
-			aniGate.backoff(res.Header.Get("Retry-After"))
-		}
-		return nil, &HTTPError{Status: res.StatusCode, Service: service}
-	}
-	if res.ContentLength > limit {
-		return nil, errors.New("metadata response too large")
-	}
-	data, err = io.ReadAll(io.LimitReader(res.Body, limit+1))
-	if err != nil {
-		return nil, err
-	}
-	if int64(len(data)) > limit {
-		return nil, errors.New("metadata response too large")
-	}
-	return data, nil
+	return c.fetch(req, "tmdb", "TMDB", limit)
 }
 
 func (c *Client) request(ctx context.Context, path string, q url.Values, dst any) error {
@@ -212,7 +154,7 @@ func (c *Client) artwork(ctx context.Context, link string, poster bool, provider
 		if err != nil {
 			return nil, err
 		}
-		raw, err := c.fetch(req, provider+" artwork", 16<<20)
+		raw, err := c.fetch(req, provider, provider+" artwork", 16<<20)
 		if err != nil {
 			return nil, err
 		}

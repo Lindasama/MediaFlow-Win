@@ -34,7 +34,7 @@ func TestProxyAndCredentials(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			u, err := c.http.Transport.(*http.Transport).Proxy(req)
+			u, err := c.clients["tmdb"].Transport.(*http.Transport).Proxy(req)
 			if err != nil || u == nil || u.String() != proxy {
 				t.Fatal("wrong proxy", u, err)
 			}

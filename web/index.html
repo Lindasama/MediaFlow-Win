@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="theme-color" content="#101317">
-<title>MediaFlow v1.6.3 · 媒体整理控制台</title>
+<title>MediaFlow v1.6.4 · 媒体整理控制台</title>
 <link rel="stylesheet" href="/tailwind.css">
 <link rel="stylesheet" href="/style.css">
 <script defer src="/vue.js"></script><script defer src="/app.js"></script>
@@ -13,7 +13,7 @@
 <div id="app" v-cloak>
 <aside>
  <a href="#queue" class="brand flex items-center gap-3"><svg width="34" height="36" viewBox="0 0 36 36" fill="none"><path d="M2 6Q2 2 6 4L28 16Q32 18 28 20L6 32Q2 34 2 30L2 23L12 18L2 13Z" fill="#4de4cb"/><path d="M12 6Q12 2 16 4L34 15Q37 18 34 21L16 32Q12 34 12 30V25L24 18L12 11Z" fill="#19a79e"/><path d="M2 13V6Q2 2 6 4L28 16L21 20Z" fill="#76f4dc"/></svg>MediaFlow</a>
-  <div class="eyebrow">工作空间 · v1.6.3</div>
+  <div class="eyebrow">工作空间 · v1.6.4</div>
  <nav><a v-for="n in nav" :href="'#'+n.key" :class="{selected:view===n.key}" :aria-current="view===n.key?'page':null"><ico :name="n.icon"></ico>{{n.name}}<small v-if="n.key==='review'&&stats.review">{{stats.review}}</small><small v-if="n.key==='notifications'&&data.unread">{{data.unread}}</small></a></nav>
  <div class="asidefoot">
   <div class="services"><div class="eyebrow">服务配置</div>
@@ -30,7 +30,7 @@
    <button @click="toggle" :disabled="busy"><ico :name="data.paused?'play':'pause'"></ico>{{data.paused?'恢复队列':'暂停队列'}}</button>
    <button class="primary" @click="scan" :disabled="busy"><ico name="scan"></ico>{{scanning?'扫描中…':'扫描预览'}}</button>
   </div>
-  <button v-else-if="view==='settings'" class="primary" :disabled="busy||!cfg" @click="save"><ico name="save"></ico>保存设置</button>
+  <button v-else-if="view==='settings'" class="primary" :disabled="busy||!cfg||probing" @click="save"><ico name="save"></ico>保存设置</button>
   <button v-else @click="view==='data'?loadStorage():refresh(true)"><ico name="refresh"></ico>刷新</button>
  </header>
  <section v-if="libraryJob.id&&libraryJob.id!==libraryHidden" class="panel libraryStatus" role="status">
@@ -467,8 +467,57 @@
  <template v-if="view==='settings'&&cfg">
   <p v-if="stats.active" class="hint">保存设置将重载服务，未完成的传输会重新排队。建议等待当前任务完成后再保存。</p>
   <div class="settingTabs flex flex-wrap gap-2"><button v-for="(g,i) in groups" :class="{picked:group===i}" @click="group=i">{{g.name}}</button></div>
-  <section class="panel settings">
+  <section v-if="group===5" class="panel settings networkSettings ops">
+   <div class="seasonHeading">
+    <h2><ico name="pulse"></ico>刮削网络</h2>
+    <button class="link" @click="showProxy=!showProxy">{{showProxy?'隐藏代理地址':'显示代理地址'}}</button>
+   </div>
+   <div class="networkDefaults">
+    <label>默认代理<input v-model.trim="cfg.proxy" @input="resetProbes()" :type="showProxy?'text':'password'" placeholder="http://127.0.0.1:7890" autocomplete="off" spellcheck="false">
+     <span>留空时直连。支持 HTTP、HTTPS 和 SOCKS5。</span></label>
+    <label>网络重试次数<select v-model.number="cfg.network_retries"><option v-for="n in [0,1,2,3]" :value="n">{{n?n+' 次'+(n===2?'（默认）':''):'关闭'}}</option></select>
+     <span>仅重试超时或连接中断，预演单次请求总限时仍为 8 秒。</span></label>
+   </div>
+   <div class="seasonHeading networkHead">
+    <h3>数据源与连接诊断</h3>
+    <button v-if="probing" @click="cancelProbes">取消诊断</button>
+    <button v-else class="primary" @click="diagnoseAll" :disabled="busy">诊断全部</button>
+   </div>
+   <p class="sub">用当前填写的设置查询固定样例并下载海报。诊断不使用缓存和重试，无需先保存。对比直连只影响本次测试。</p>
+   <article class="networkRow" v-for="(name,key) in providers" :key="key">
+    <div class="networkControls">
+     <div><strong>{{name}}</strong><small>{{usingProxy(key)?(proxyDraft[key].mode==='custom'?'独立代理':'默认代理'):'直连'}}</small></div>
+     <select v-model="proxyDraft[key].mode" @change="resetProbes(key)" :aria-label="name+' 连接方式'">
+      <option value="default">跟随默认</option><option value="direct">直连</option><option value="custom">独立代理</option>
+     </select>
+     <input v-if="proxyDraft[key].mode==='custom'" :aria-label="name+' 独立代理地址'" v-model.trim="proxyDraft[key].url" @input="resetProbes(key)" :type="showProxy?'text':'password'" autocomplete="off" spellcheck="false" placeholder="socks5://127.0.0.1:1080">
+     <div v-else class="networkSpacer"></div>
+     <div class="networkActions">
+      <button @click="diagnose(key)" :disabled="busy||!!probePending[key]">诊断</button>
+      <button v-if="usingProxy(key)" @click="diagnose(key,true)" :disabled="busy||!!probePending[key]">对比直连</button>
+     </div>
+    </div>
+    <button v-if="key==='tmdb'&&!cfg.tmdb_api_key?.trim()" class="link" @click="group=2">填写 TMDB API Key ›</button>
+    <div class="probeResults" aria-live="polite">
+     <template v-for="kind in ['configured','compare']" :key="kind">
+      <div v-if="probes[key]?.[kind]" class="probeLine" v-for="d in [probes[key]?.[kind]]">
+       <strong>{{kind==='compare'?'直连对比':usingProxy(key)?'代理结果':'直连结果'}}</strong>
+       <span v-if="d.pending" class="muted">正在检测接口和海报…</span>
+       <span v-else-if="d.error" class="errorText">{{d.error}}</span>
+       <template v-else>
+        <span v-for="(label,part) in {api:'接口',artwork:'海报'}" :key="part" :class="d[part].state==='ok'?'accepted':d[part].state==='skipped'?'muted':'errorText'">
+         {{label}} · {{d[part].state==='ok'?'正常':d[part].state==='skipped'?'跳过':'失败'}}{{d[part].state==='skipped'?'':' '+d[part].ms+' ms'}}
+         <small v-if="d[part].message">{{d[part].message}}</small>
+        </span>
+       </template>
+      </div>
+     </template>
+    </div>
+   </article>
+  </section>
+  <section v-else class="panel settings">
    <h2><ico :name="groups[group].icon"></ico>{{groups[group].name}}</h2>
+   <button v-if="group===2" class="link networkJump" @click="group=5">配置代理、重试和连接诊断 ›</button>
    <div class="fields grid md:grid-cols-2 gap-6">
     <label v-for="f in fields" :class="{'md:col-span-2':f[3]}" :key="f[0]">{{f[1]}}
      <select v-if="f[2]==='target'" v-model="cfg.target_type"><option value="nas">NAS 共享目录</option><option value="local">本地磁盘</option></select>
@@ -480,7 +529,7 @@
      <select v-else-if="f[2]==='share'" v-model="cfg.share_mode" :disabled="!lan.local"><option value="">关闭</option><option value="publisher">发布端</option><option value="subscriber">订阅端</option></select>
      <select v-else-if="f[2]==='switch'" v-model="cfg[f[0]]" :disabled="['lan_enabled','protect_credentials'].includes(f[0])&&!lan.local"><option :value="true">开启</option><option :value="false">关闭</option></select>
      <textarea v-else-if="f[2]==='area'" v-model="cfg[f[0]]" :placeholder="f[4]" rows="4" spellcheck="false"></textarea>
-     <input v-else v-model="cfg[f[0]]" :type="f[2]||'text'" :placeholder="f[4]" autocomplete="off">
+     <input v-else v-model="cfg[f[0]]" @input="f[0]==='tmdb_api_key'&&resetProbes('tmdb')" :type="f[2]||'text'" :placeholder="f[4]" autocomplete="off">
      <span v-if="f[5]">{{f[5]}}</span>
     </label>
    </div>

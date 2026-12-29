@@ -25,7 +25,7 @@ func TestLiveSeasonBroadcast(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	c, err := NewLookup(config.Config{Proxy: cfg.Proxy, TMDBKey: cfg.TMDBKey})
+	c, err := NewLookup(config.Config{Proxy: cfg.Proxy, ProviderProxies: cfg.ProviderProxies, NetworkRetries: cfg.NetworkRetries, TMDBKey: cfg.TMDBKey})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -77,7 +77,7 @@ func checkLiveEpisode(t *testing.T, filename string, id int) {
 		t.Fatal(err)
 	}
 	source := t.TempDir()
-	c, err := NewClient(config.Config{Provider: "tmdb", Proxy: cfg.Proxy, TMDBKey: cfg.TMDBKey, BangumiAliases: true, SourcePaths: []string{source}})
+	c, err := NewClient(config.Config{Provider: "tmdb", Proxy: cfg.Proxy, ProviderProxies: cfg.ProviderProxies, NetworkRetries: cfg.NetworkRetries, TMDBKey: cfg.TMDBKey, BangumiAliases: true, SourcePaths: []string{source}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -124,7 +124,7 @@ func TestConfiguredTMDBPoster(t *testing.T) {
 		t.Fatal(err)
 	}
 	source, stage := t.TempDir(), t.TempDir()
-	c, err := NewClient(config.Config{TMDBKey: cfg.TMDBKey, Proxy: cfg.Proxy, SourcePaths: []string{source}})
+	c, err := NewClient(config.Config{TMDBKey: cfg.TMDBKey, Proxy: cfg.Proxy, ProviderProxies: cfg.ProviderProxies, NetworkRetries: cfg.NetworkRetries, SourcePaths: []string{source}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -153,7 +153,7 @@ func TestPublicAnimeMetadata(t *testing.T) {
 	if os.Getenv("MEDIAFLOW_LIVE_ANIME") != "1" {
 		t.Skip("opt-in network test")
 	}
-	var proxy string
+	base := config.Config{}
 	if os.Getenv("MEDIAFLOW_LIVE_PROXY") == "1" {
 		dir, err := filepath.Abs("../..")
 		if err != nil {
@@ -163,10 +163,12 @@ func TestPublicAnimeMetadata(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		proxy = cfg.Proxy
+		base.Proxy, base.ProviderProxies, base.NetworkRetries = cfg.Proxy, cfg.ProviderProxies, cfg.NetworkRetries
 	}
 	t.Run("automatic", func(t *testing.T) {
-		c, err := NewClient(config.Config{Provider: "bangumi", Fallbacks: []string{"anilist"}, Proxy: proxy})
+		cfg := base
+		cfg.Provider, cfg.Fallbacks = "bangumi", []string{"anilist"}
+		c, err := NewClient(cfg)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -193,7 +195,9 @@ func TestPublicAnimeMetadata(t *testing.T) {
 		id            int
 	}{{"bangumi", "星际牛仔", 253}, {"anilist", "Cowboy Bebop", 1}} {
 		t.Run(tc.source, func(t *testing.T) {
-			c, err := NewClient(config.Config{Provider: tc.source, Proxy: proxy})
+			cfg := base
+			cfg.Provider = tc.source
+			c, err := NewClient(cfg)
 			if err != nil {
 				t.Fatal(err)
 			}

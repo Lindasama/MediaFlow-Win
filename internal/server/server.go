@@ -28,6 +28,7 @@ import (
 )
 
 type App struct {
+	diagnosing  sync.Map
 	relocation  *database.Relocation
 	mirrored    int64
 	health      libraryCheck
@@ -99,6 +100,7 @@ func New(dir string, c config.Config, db *database.Store, q *scheduler.Scheduler
 	m.HandleFunc("GET /api/scan/preview", a.preview)
 	m.HandleFunc("GET /api/tmdb/search", a.search)
 	m.HandleFunc("GET /api/metadata/search", a.search)
+	m.HandleFunc("POST /api/metadata/diagnose", a.diagnose)
 	m.HandleFunc("POST /api/review/bind", a.bind)
 	m.HandleFunc("POST /api/review/parse", a.parseReviewName)
 	m.HandleFunc("POST /api/review/dismiss", a.dismiss)
@@ -528,6 +530,8 @@ func (a *App) changeEdition(w http.ResponseWriter, r *http.Request) {
 
 func (a *App) settings(w http.ResponseWriter, r *http.Request) {
 	c := a.cfg
+	n := c.RetryCount()
+	c.NetworkRetries = &n
 	c.LANKey = ""
 	respond(w, 200, c)
 }

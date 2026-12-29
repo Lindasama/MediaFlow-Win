@@ -209,7 +209,7 @@ func TestArtworkFailureAndAutomaticSeries(t *testing.T) {
 	defer srv.Close()
 	c.bangumi = srv.URL
 	c.images = srv.URL + "/empty"
-	c.http.Transport = &failArtwork{base: http.DefaultTransport}
+	c.clients["tmdb"].Transport = &failArtwork{base: http.DefaultTransport}
 	db, err := database.Open(ctx, filepath.Join(t.TempDir(), "test.db"))
 	if err != nil {
 		t.Fatal(err)

@@ -35,40 +35,42 @@ type Config struct {
 	SharePath   string   `json:"share_path"`
 	ShareMode   string   `json:"share_mode"`
 	// AppDir is supplied by the running service, never by an HTTP or JSON client.
-	AppDir         string            `json:"-"`
-	Port           int               `json:"port"`
-	LANEnabled     bool              `json:"lan_enabled"`
-	LANKey         string            `json:"lan_key,omitempty"`
-	AnimeDownloads bool              `json:"anime_downloads"`
-	SourcePaths    []string          `json:"source_paths"`
-	NASRoot        string            `json:"nas_unc_root"`
-	TargetType     string            `json:"target_type"`
-	Layout         string            `json:"library_layout"`
-	AutoArchive    bool              `json:"auto_archive"`
-	AutoUpgradeBD  bool              `json:"auto_upgrade_bd"`
-	AutoRepair     bool              `json:"auto_repair"`
-	RetentionDays  int               `json:"version_retention_days"`
-	LocalRoot      string            `json:"local_root"`
-	Provider       string            `json:"metadata_provider"`
-	Fallbacks      []string          `json:"metadata_fallbacks"`
-	SeriesMemory   bool              `json:"series_memory"`
-	BangumiAliases bool              `json:"bangumi_aliases"`
-	Token          string            `json:"webhook_token"`
-	Categories     []string          `json:"categories"`
-	QBURL          string            `json:"qb_url"`
-	QBMode         string            `json:"qb_mode"`
-	QBRemoteRoot   string            `json:"qb_remote_root"`
-	QBMappings     []Mapping         `json:"qb_mappings"`
-	QBFullScan     bool              `json:"qb_full_scan"`
-	QBUsername     string            `json:"qb_username"`
-	QBPassword     string            `json:"qb_password"`
-	TMDBKey        string            `json:"tmdb_api_key"`
-	Proxy          string            `json:"proxy"`
-	EmbyURL        string            `json:"emby_url"`
-	EmbyKey        string            `json:"emby_api_key"`
-	EmbyPathPrefix string            `json:"emby_path_prefix"`
-	Replacements   map[string]string `json:"regex_replacements"`
-	ScanMinutes    int               `json:"scan_interval_minutes"`
+	AppDir          string            `json:"-"`
+	Port            int               `json:"port"`
+	LANEnabled      bool              `json:"lan_enabled"`
+	LANKey          string            `json:"lan_key,omitempty"`
+	AnimeDownloads  bool              `json:"anime_downloads"`
+	SourcePaths     []string          `json:"source_paths"`
+	NASRoot         string            `json:"nas_unc_root"`
+	TargetType      string            `json:"target_type"`
+	Layout          string            `json:"library_layout"`
+	AutoArchive     bool              `json:"auto_archive"`
+	AutoUpgradeBD   bool              `json:"auto_upgrade_bd"`
+	AutoRepair      bool              `json:"auto_repair"`
+	RetentionDays   int               `json:"version_retention_days"`
+	LocalRoot       string            `json:"local_root"`
+	Provider        string            `json:"metadata_provider"`
+	Fallbacks       []string          `json:"metadata_fallbacks"`
+	SeriesMemory    bool              `json:"series_memory"`
+	BangumiAliases  bool              `json:"bangumi_aliases"`
+	Token           string            `json:"webhook_token"`
+	Categories      []string          `json:"categories"`
+	QBURL           string            `json:"qb_url"`
+	QBMode          string            `json:"qb_mode"`
+	QBRemoteRoot    string            `json:"qb_remote_root"`
+	QBMappings      []Mapping         `json:"qb_mappings"`
+	QBFullScan      bool              `json:"qb_full_scan"`
+	QBUsername      string            `json:"qb_username"`
+	QBPassword      string            `json:"qb_password"`
+	TMDBKey         string            `json:"tmdb_api_key"`
+	Proxy           string            `json:"proxy"`
+	ProviderProxies map[string]string `json:"provider_proxies"`
+	NetworkRetries  *int              `json:"network_retries,omitempty"`
+	EmbyURL         string            `json:"emby_url"`
+	EmbyKey         string            `json:"emby_api_key"`
+	EmbyPathPrefix  string            `json:"emby_path_prefix"`
+	Replacements    map[string]string `json:"regex_replacements"`
+	ScanMinutes     int               `json:"scan_interval_minutes"`
 }
 
 func defaults() Config {
@@ -229,13 +231,16 @@ func (c Config) Validate(dir string) error {
 			return fmt.Errorf("emby_path_prefix: %w", err)
 		}
 	}
-	for field, raw := range map[string]string{"qb_url": c.QBURL, "emby_url": c.EmbyURL, "proxy": c.Proxy} {
+	if err := c.ValidateNetwork(); err != nil {
+		return err
+	}
+	for field, raw := range map[string]string{"qb_url": c.QBURL, "emby_url": c.EmbyURL} {
 		if raw == "" {
 			continue
 		}
 		u, err := url.Parse(raw)
-		if err != nil || u.Hostname() == "" || u.RawQuery != "" || u.Fragment != "" || (u.User != nil && field != "proxy") ||
-			(u.Scheme != "http" && u.Scheme != "https" && !(field == "proxy" && u.Scheme == "socks5")) {
+		if err != nil || u.Hostname() == "" || u.RawQuery != "" || u.Fragment != "" || u.User != nil ||
+			(u.Scheme != "http" && u.Scheme != "https") {
 			return fmt.Errorf("invalid %s", field)
 		}
 	}

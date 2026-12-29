@@ -40,12 +40,21 @@ test('console aligns actions, checkboxes and form controls across breakpoints', 
     '/api/scan/jobs':{done:true, plan:{items, count:0}},
     '/api/records':{items:[{id:1, source_path:file, title:'示例作品', metadata_id:4, provider:'tmdb',
       status:'MANUAL_REVIEW', updated_at:'2026-01-01T00:00:00Z'}], total:1},
-    '/api/settings':{source_paths:['D:\\Anime'], qb_mode:'webui_auto', qb_mappings:[{remote:'/tv',local:'D:\\Anime'}]},
+    '/api/settings':{source_paths:['D:\\Anime'], qb_mode:'webui_auto', qb_mappings:[{remote:'/tv',local:'D:\\Anime'}],
+      proxy:'http://localhost:7890',tmdb_api_key:'fixture',provider_proxies:{bangumi:'direct',anilist:'socks5://localhost:1080'}},
     '/api/lan':{local:true}
   };
   await page.route('**/*', route => {
     const url = new URL(route.request().url());
     const name = url.pathname.slice(1) || 'index.html';
+    if (url.pathname==='/api/metadata/diagnose') {
+      const {provider,direct,proxy,provider_proxies}=route.request().postDataJSON();
+      if(!direct&&provider==='anilist')assert.equal(provider_proxies.anilist,'socks5://localhost:1080');
+      if(!direct&&provider==='bangumi')assert.equal(provider_proxies.bangumi,'direct');
+      if(direct)assert.equal(proxy,'');
+      return route.fulfill({json:{provider,route:direct?'direct':'default',api:{state:'ok',ms:122},
+        artwork:direct?{state:'ok',ms:56}:{state:'failed',ms:8000,message:'TLS 握手超时，请检查网络或代理'}}});
+    }
     if (url.pathname==='/api/library/plan') {
       const {action,ids}=route.request().postDataJSON();
       assert.deepEqual(ids, action==='clear'?[1]:[1,2]);
@@ -135,5 +144,24 @@ test('console aligns actions, checkboxes and form controls across breakpoints', 
     ['.mapRow input','.mapRow button','height'],
     ['.mapRow input','.mapRow button',width>=768?'top':'left']
   ]);
+  await page.getByRole('button',{name:'刮削网络',exact:true}).click();
+  await page.waitForSelector('.networkControls');
+  assert.equal(await page.locator('.networkRow').count(),3);
+  assert.equal(await page.getByLabel('Bangumi 连接方式').inputValue(),'direct');
+  assert.equal(await page.getByLabel('AniList 连接方式').inputValue(),'custom');
+  assert.equal(await page.getByLabel('AniList 独立代理地址').getAttribute('type'),'password');
+  await page.getByRole('button',{name:'诊断全部'}).click();
+  await page.locator('.probeLine .errorText').nth(2).waitFor();
+  await page.getByRole('button',{name:'对比直连'}).first().click();
+  await page.getByText('海报 · 正常 56 ms').waitFor();
+  for (const width of widths) await check(width,[
+    ['.networkRow select','.networkRow + .networkRow select','left'],
+    ['.networkRow select','.networkRow + .networkRow select','height'],
+    ['.networkRow .networkActions button','.networkRow .networkActions button + button','center']
+  ]);
+  await page.getByLabel('AniList 连接方式').selectOption('direct');
+  assert.equal(await page.locator('.probeLine').count(),3);
+  await page.getByLabel('默认代理',{exact:false}).first().fill('');
+  assert.equal(await page.locator('.probeLine').count(),0);
   assert.deepEqual(errors,[]);
 });
