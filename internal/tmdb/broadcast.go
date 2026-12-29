@@ -13,6 +13,9 @@ import (
 // Count is the expected number of regular episodes for one season. Neither
 // an episode count nor the last known air date alone proves the season ended.
 type Broadcast struct {
+	Aired         int
+	Next          int
+	NextDate      string
 	Airing, Ended bool
 	Count         int
 	// A stream may release the confirmed finale before its TV air date.
@@ -20,6 +23,17 @@ type Broadcast struct {
 	FinalePending bool
 }
 
+func (b *Broadcast) observe(n int, date string) {
+	if _, err := time.Parse(time.DateOnly, date); err != nil || n <= 0 || n > 9999 {
+		return
+	}
+	if date <= today() {
+		b.Aired = max(b.Aired, n)
+	} else if b.Next == 0 || n < b.Next {
+		b.Next = n
+		b.NextDate = date
+	}
+}
 func (ep Episode) isFinale() bool {
 	return ep.Finale == "season" || ep.Finale == "series" || ep.EpisodeType == "finale"
 }
@@ -119,6 +133,19 @@ func (c *Client) season(ctx context.Context, d details, n int) (seasonDetails, e
 			b.Ended, b.Airing = true, false
 		}
 	}
+	if b.Airing && !contradiction {
+		if last := d.LastEpisode; last != nil && last.Season == n && last.Number > 0 && last.Number <= count {
+			b.Aired = last.Number
+		}
+		for _, ep := range s.Episodes {
+			if ep.Season == n && ep.Number > 0 && ep.Number <= count {
+				b.observe(ep.Number, ep.AirDate)
+			}
+		}
+		if next := d.NextEpisode; next != nil && next.Season == n && next.Number > 0 && next.Number <= count && next.AirDate > date {
+			b.observe(next.Number, next.AirDate)
+		}
+	}
 	s.Broadcast = b
 	return s, nil
 }
@@ -189,5 +216,28 @@ func (c *Client) SeasonBroadcast(ctx context.Context, provider string, id, n int
 	if len(items) != 1 || items[0].ID != id {
 		return Broadcast{}, errors.New("未找到匹配的动画条目")
 	}
-	return items[0].Broadcast, nil
+	b := items[0].Broadcast
+	if provider == "bangumi" && !b.Ended {
+		var page struct {
+			Data []struct {
+				Ep, Sort float64
+				Airdate  string
+			}
+		}
+		path := fmt.Sprintf("%s/episodes?subject_id=%d&type=0&limit=100&offset=0", c.bangumi, id)
+		if err := c.animeJSON(ctx, "bangumi", path, nil, &page); err == nil {
+			for _, ep := range page.Data {
+				n := ep.Ep
+				if n <= 0 {
+					n = ep.Sort
+				}
+				if n == float64(int(n)) {
+					b.observe(int(n), ep.Airdate)
+				}
+			}
+		} else if ctx.Err() != nil {
+			return Broadcast{}, ctx.Err()
+		}
+	}
+	return b, nil
 }

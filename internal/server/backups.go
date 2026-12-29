@@ -23,7 +23,7 @@ import (
 
 const maxBackupSize = 512 << 20
 
-var backupName = regexp.MustCompile(`^[0-9]{8}-[0-9]{6}-[0-9a-f]{16}\.mfb$`)
+var backupName = regexp.MustCompile(`^(?:auto-)?[0-9]{8}-[0-9]{6}-[0-9a-f]{16}\.mfb$`)
 
 type backupInfo struct {
 	ID   string    `json:"id"`
@@ -57,6 +57,9 @@ func backupFolder(dir string, c config.Config, create bool) (string, error) {
 }
 
 func (a *App) createBackup(ctx context.Context) (backupInfo, error) {
+	return a.writeBackup(ctx, false)
+}
+func (a *App) writeBackup(ctx context.Context, automatic bool) (backupInfo, error) {
 	var info backupInfo
 	folder, err := backupFolder(a.dir, a.cfg, true)
 	if err != nil {
@@ -86,6 +89,9 @@ func (a *App) createBackup(ctx context.Context) (backupInfo, error) {
 	}
 	now := time.Now()
 	name := fmt.Sprintf("%s-%x.mfb", now.Format("20060102-150405"), suffix)
+	if automatic {
+		name = "auto-" + name
+	}
 	target, err := parser.AppFile(filepath.Join(folder, name))
 	if err != nil {
 		return info, err

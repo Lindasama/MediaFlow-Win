@@ -47,6 +47,18 @@ func allowed(path, dir string, roots []string) bool {
 	return len(roots) == 0
 }
 
+func ApplyRules(c config.Config, files []database.Source) []database.Source {
+	if len(c.Rules) == 0 {
+		return files
+	}
+	out := make([]database.Source, 0, len(files))
+	for _, f := range files {
+		if c.MatchRule(f.Path, f.Category, f.Size).Action != "ignore" {
+			out = append(out, f)
+		}
+	}
+	return out
+}
 func accepted(c config.Config, raw string) bool {
 	category := strings.TrimSpace(raw)
 	return c.AnimeDownloads && (category == "" || strings.EqualFold(category, "ani-rss")) || slices.Contains(c.Categories, category)
@@ -126,7 +138,7 @@ func Handler(c config.Config, dir string, store Recorder) http.Handler {
 				return
 			}
 		}
-		count, err := store.Discover(ctx, files)
+		count, err := store.Discover(ctx, ApplyRules(c, files))
 		if err != nil {
 			log.Printf("record files: %v", err)
 			http.Error(w, "database write failed", http.StatusInternalServerError)

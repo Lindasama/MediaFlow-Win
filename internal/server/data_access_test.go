@@ -43,6 +43,12 @@ func TestDataAllowlistLAN(t *testing.T) {
 		t.Helper()
 		return consoleRequest(t, a, host, peer, method, path, body, cookies[0], status).Body.String()
 	}
+	for _, path := range []string{"/api/admin/status", "/api/admin/diagnostics", "/api/admin/update"} {
+		call(device, "GET", path, "", 403)
+	}
+	for _, path := range []string{"/api/admin/startup", "/api/admin/install", "/api/admin/revoke"} {
+		call(device, "POST", path, "{}", 403)
+	}
 	for _, tc := range []struct {
 		ip      string
 		allowed bool

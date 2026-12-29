@@ -23,6 +23,7 @@ import (
 const DebounceWindow = 8 * time.Second
 
 type Client struct {
+	targets                       map[string]string
 	OnBatch                       func(int, error)
 	endpoint, token, root, prefix string
 	http                          *http.Client
@@ -57,7 +58,11 @@ func New(cfg config.Config) (*Client, error) {
 	if !strings.HasSuffix(strings.ToLower(base), "/emby") {
 		base += "/emby"
 	}
-	return &Client{endpoint: base + "/Library/Media/Updated", token: cfg.EmbyKey, root: root, prefix: prefix,
+	targets, err := cfg.TargetRoots()
+	if err != nil {
+		return nil, err
+	}
+	return &Client{targets: targets, endpoint: base + "/Library/Media/Updated", token: cfg.EmbyKey, root: root, prefix: prefix,
 		http:    &http.Client{Timeout: 5 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }},
 		pending: make(map[string]string), wake: make(chan struct{}, 1), window: DebounceWindow}, nil
 }
@@ -69,11 +74,18 @@ func (c *Client) Enqueue(library string) error {
 	if err != nil {
 		return err
 	}
-	rel, err := filepath.Rel(c.root, path)
+	root, prefix := c.root, c.prefix
+	for _, p := range c.targets {
+		if !strings.EqualFold(p, c.root) && parser.Within(p, path) {
+			root, prefix = p, p
+			break
+		}
+	}
+	rel, err := filepath.Rel(root, path)
 	if err != nil || rel == "." || !filepath.IsLocal(rel) {
 		return errors.New("Emby update outside media library")
 	}
-	mapped, err := parser.Absolute(filepath.Join(c.prefix, rel))
+	mapped, err := parser.Absolute(filepath.Join(prefix, rel))
 	if err != nil {
 		return err
 	}

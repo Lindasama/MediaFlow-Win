@@ -26,18 +26,21 @@ import (
 var ErrManualReview = errors.New("manual review required")
 
 type Client struct {
-	globalNames                map[string]string
-	fallbacks                  []string
-	seriesMemory               bool
-	bangumiAliases             bool
-	provider, bangumi, anilist string
-	clients                    map[string]*http.Client
-	retries                    int
-	api, images, key, tempDir  string
-	appDir, destination        string
-	roots                      []string
-	replacements               map[string]string
-	cache                      responseCache
+	targets                                  map[string]string
+	allowMissingArt, globalSeries            bool
+	titleProvider, plotProvider, artProvider string
+	globalNames                              map[string]string
+	fallbacks                                []string
+	seriesMemory                             bool
+	bangumiAliases                           bool
+	provider, bangumi, anilist               string
+	clients                                  map[string]*http.Client
+	retries                                  int
+	api, images, key, tempDir                string
+	appDir, destination                      string
+	roots                                    []string
+	replacements                             map[string]string
+	cache                                    responseCache
 }
 
 // NewClient is shared by all tasks for a configuration. No credential is sent
@@ -62,7 +65,11 @@ func NewLookup(cfg config.Config) (*Client, error) {
 	if err != nil {
 		return nil, err
 	}
-	c := &Client{
+	targets, err := cfg.TargetRoots()
+	if err != nil {
+		return nil, err
+	}
+	c := &Client{targets: targets, allowMissingArt: cfg.AllowMissingArt, globalSeries: cfg.GlobalSeries, titleProvider: cfg.TitleProvider, plotProvider: cfg.PlotProvider, artProvider: cfg.ArtProvider,
 		appDir:         cfg.AppDir,
 		bangumiAliases: cfg.BangumiAliases,
 		fallbacks:      append([]string(nil), cfg.Fallbacks...), seriesMemory: cfg.SeriesMemory,

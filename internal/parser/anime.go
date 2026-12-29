@@ -18,7 +18,7 @@ var (
 	dimensions       = regexp.MustCompile(`(?i)\b(?:3840x2160|1920x1080|1280x720)\b`)
 	cnCount          = regexp.MustCompile(`第[零〇一二两兩三四五六七八九十百]+[季期集话話]`)
 	seasonMarker     = regexp.MustCompile(`(?i)(?:\b(?:season|s)[ .-]*(\d{1,3})\b|第(\d{1,3})[季期]|\b(\d{1,3})(?:st|nd|rd|th) +season\b)`)
-	specialMarker    = regexp.MustCompile(`(?i)(?:\b(ova|oad|specials?|sp)\b|\b(ova|oad|specials?|sp)(\d{1,4})\b|(特典|番外篇?|特别篇|特別篇))`)
+	specialMarker    = regexp.MustCompile(`(?i)(?:\b(ova|oad|specials?|sp|ex)\b|\b(ova|oad|specials?|sp|ex)(\d{1,4})\b|(特典|番外篇?|特别篇|特別篇))`)
 	specialNumber    = regexp.MustCompile(`(?i)^[\s.\[\]#-]*(?:ep?|第)?\s*(\d{1,3})(?:v\d+)?(?:$|[^0-9a-z])`)
 	animeEpisode     = regexp.MustCompile(`(?i)(?:\[\s*(?:ep?[. ]*)?|\s+-\s*|\bep(?:isode)?[. -]*|\be[. ]*|#)(\d{1,4})(?:v[1-9]\d*)?(?:$|[\s\].(]|end\b)`)
 	bareEpisode      = regexp.MustCompile(`(?i)\s+(\d{2,3})(?:v[1-9]\d*)?\s*(?:\[\s*(?:\d{3,4}p|[a-z0-9]{8}|END|CH[ST]|BD|WEB)|$)`)
@@ -197,6 +197,10 @@ func animeStem(stem string, out *Filename) (string, error) {
 		return r
 	}, stem)
 	stem = cnCount.ReplaceAllStringFunc(stem, normalizeCount)
+	if special := SpecialCase(stem); special != "" {
+		out.Special = special
+		return "", fmt.Errorf("%w: %s，请核对实际条目和季集", ErrAmbiguous, special)
+	}
 	if cnCount.MatchString(stem) || nonEpisode.MatchString(stem) || ambiguousEpisode.MatchString(stem) || dualEpisode.MatchString(stem) {
 		return "", fmt.Errorf("%w: 合集、分数集或附加内容需要人工确认", ErrAmbiguous)
 	}

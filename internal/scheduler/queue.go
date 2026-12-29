@@ -13,6 +13,7 @@ import (
 const parallelism = 2
 
 type job struct {
+	phase            string
 	task             database.Task
 	due              time.Time
 	failures, probes int
@@ -96,7 +97,7 @@ func (s *Scheduler) dispatch(ctx context.Context) {
 				s.update(id, transfer.Progress{})
 			} else {
 				heap.Push(&q, j)
-				s.update(id, transfer.Progress{Status: database.Detected, RetryAt: j.due})
+				s.update(id, transfer.Progress{Status: database.Detected, RetryAt: j.due, Phase: j.phase})
 			}
 		}
 		if timer != nil {

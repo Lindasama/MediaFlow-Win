@@ -69,7 +69,9 @@ func New(cfg config.Config, db *database.Store) (*Scheduler, error) {
 		return nil, err
 	}
 	s.scrape = scraper.ScrapeRecord
-	s.prepareRepair = scraper.Prepare
+	s.prepareRepair = func(ctx context.Context, source string, b *tmdb.Binding) (*tmdb.Prepared, error) {
+		return scraper.PrepareBound(ctx, db, source, b)
+	}
 	s.push = engine.TryTransferRecord
 	s.engine = engine
 	s.broadcast = scraper.SeasonBroadcast
@@ -167,7 +169,7 @@ func (s *Scheduler) Scan(ctx context.Context) (int64, error) {
 		if err != nil {
 			return 0, err
 		}
-		n, err := s.db.DiscoverScan(ctx, result.Files)
+		n, err := s.db.DiscoverScan(ctx, qbittorrent.ApplyRules(s.cfg, result.Files))
 		if n > 0 {
 			s.Wake()
 		}
@@ -182,7 +184,7 @@ func (s *Scheduler) Scan(ctx context.Context) (int64, error) {
 		files, err := qbittorrent.Scan(ctx, root)
 		if err == nil {
 			var count int64
-			count, err = s.db.DiscoverScan(ctx, files)
+			count, err = s.db.DiscoverScan(ctx, qbittorrent.ApplyRules(s.cfg, files))
 			if count > 0 {
 				s.Wake()
 			}
@@ -304,6 +306,20 @@ func (s *Scheduler) maintenanceLoop(ctx context.Context) {
 	var previous lossSnapshot
 	for {
 		s.maintain(ctx, database.SeasonKey{}, s.broadcast)
+		if !s.Paused() && s.prepareRepair != nil {
+			jobs, e := s.db.PendingArt(ctx)
+			if e != nil && ctx.Err() == nil {
+				log.Printf("补图队列: %v", e)
+			}
+			for _, j := range jobs {
+				if ctx.Err() != nil || s.Paused() {
+					break
+				}
+				if e = s.engine.FillArt(ctx, s.db, j, s.prepareRepair, s.refresh); e != nil && ctx.Err() == nil {
+					log.Printf("任务 %d 补图: %v", j.ID, e)
+				}
+			}
+		}
 		if s.cfg.AutoRepair {
 			previous = s.autoRepair(ctx, previous)
 		}

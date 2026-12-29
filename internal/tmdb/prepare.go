@@ -13,6 +13,9 @@ import (
 // Prepared owns one isolated temporary directory. The caller releases it
 // with Cleanup after transfer. Paths never depend on user-edited output fields.
 type Prepared struct {
+	PendingArt     []string
+	Evidence       []string
+	Confidence     int
 	SourceCategory string
 	Parsed         parser.Filename
 	Metadata       Metadata
@@ -75,6 +78,11 @@ func (c *Client) stagingRoot(candidate, sourceDir string, protected os.FileInfo)
 	root, err := parser.LocalRoot(candidate)
 	if err != nil {
 		return "", err
+	}
+	for _, dest := range c.targets {
+		if parser.Within(dest, root) {
+			return "", errors.New("临时目录不能位于分类目标中")
+		}
 	}
 	if parser.Within(sourceDir, root) || (c.destination != "" && parser.Within(c.destination, root)) {
 		return "", errors.New("临时目录不能位于下载目录或媒体库内")
@@ -144,14 +152,45 @@ func (c *Client) Prepare(ctx context.Context, source string, manual *Binding) (r
 		name string
 		data []byte
 	}
+	trace := &recognition{}
+	ctx = context.WithValue(ctx, recognitionKey{}, trace)
+	if manual != nil {
+		trace.ids = manual.links
+		why := "指定条目"
+		if manual.memory {
+			why = "同目录系列记忆"
+		}
+		if manual.global {
+			why = "跨目录已确认的系列映射"
+		}
+		note(ctx, 0, fmt.Sprintf("%s · %s #%d", why, manual.Provider, manual.ID))
+	}
 	var images []file
 	parsed, meta, err := c.resolveChecked(ctx, clean, manual, func(m Metadata) error {
 		images = nil
+		p.PendingArt = nil
 		for _, art := range []struct{ name, link string }{{"poster.jpg", m.PosterURL}, {"fanart.jpg", m.FanartURL}} {
 			if art.link == "" && m.Provider != "tmdb" {
 				continue
 			}
-			data, err := c.artwork(ctx, art.link, art.name == "poster.jpg", m.Provider)
+			var data []byte
+			var err error
+			if art.link == "" {
+				err = errors.New("来源没有可用图片")
+			} else {
+				provider := m.Provider
+				if art.name == "poster.jpg" && m.posterFrom != "" {
+					provider = m.posterFrom
+				}
+				if art.name == "fanart.jpg" && m.fanartFrom != "" {
+					provider = m.fanartFrom
+				}
+				data, err = c.artwork(ctx, art.link, art.name == "poster.jpg", provider)
+			}
+			if err != nil && ctx.Err() == nil && c.allowMissingArt {
+				p.PendingArt = append(p.PendingArt, art.name)
+				continue
+			}
 			if err != nil {
 				return fmt.Errorf("%s: %w", art.name, err)
 			}
@@ -184,6 +223,13 @@ func (c *Client) Prepare(ctx context.Context, source string, manual *Binding) (r
 	if err = ctx.Err(); err != nil {
 		return nil, err
 	}
+	if parsed.Special != "" {
+		note(ctx, 0, "特殊集 "+parsed.Special)
+	}
+	if meta.Episode != nil {
+		note(ctx, 0, fmt.Sprintf("目标 S%02dE%02d", meta.Episode.Season, meta.Episode.Number))
+	}
+	p.Confidence, p.Evidence = trace.score, trace.evidence
 	p.Parsed, p.Metadata = parsed, meta
 	for _, item := range files {
 		if err = ctx.Err(); err != nil {

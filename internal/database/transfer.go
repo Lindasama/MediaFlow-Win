@@ -32,6 +32,9 @@ func (s *Store) ClaimTransfer(ctx context.Context, id int64, source string, m Id
 
 // CompleteTransfer stores the final path and status together after publication.
 func (s *Store) CompleteTransfer(ctx context.Context, id int64, target string, files ...PublishedFile) error {
+	return s.CompleteWithArt(ctx, id, target, nil, files)
+}
+func (s *Store) CompleteWithArt(ctx context.Context, id int64, target string, art []string, files []PublishedFile) error {
 	path, err := parser.Absolute(target)
 	if err != nil {
 		return err
@@ -48,6 +51,14 @@ func (s *Store) CompleteTransfer(ctx context.Context, id int64, target string, f
 		}
 		if n != 1 {
 			return sql.ErrNoRows
+		}
+		if _, err := tx.ExecContext(ctx, "DELETE FROM settings WHERE key='resume:v1:'||?", id); err != nil {
+			return err
+		}
+		if len(art) > 0 {
+			if err := setJSON(ctx, tx, artKey(id), art); err != nil {
+				return err
+			}
 		}
 		return remember(ctx, tx, id, files)
 	})

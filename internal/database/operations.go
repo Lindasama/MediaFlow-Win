@@ -15,22 +15,25 @@ import (
 // actions before renaming anything. Committed changes in the same SQLite
 // transaction as the receipts, including when an undo deletes the record.
 type FileJournal struct {
-	Record    Record
-	Members   []Record
-	Kind      string
-	Libraries []string
-	Steps     []FileStep
-	HoldPaths []string
-	Committed bool
+	Replacement *Record `json:",omitempty"`
+	Record      Record
+	Members     []Record
+	Kind        string
+	Libraries   []string
+	Steps       []FileStep
+	HoldPaths   []string
+	Committed   bool
 }
 
 type FileStep struct {
+	Resume         bool   `json:",omitempty"`
 	From, To       string // empty From denotes an exclusively created staging file
 	Size, Modified int64
 	FileID         string
 }
 
 const (
+	RebindFiles  = "rebind"
 	PublishFiles = "publish"
 	RepairFiles  = "repair"
 	BatchRemove  = "batch-remove"
@@ -146,7 +149,7 @@ func (s *Store) fileTransaction(ctx context.Context, id int64, kind string, fn f
 		var op FileJournal
 		err := getJSON(ctx, tx, key, &op)
 		if errors.Is(err, sql.ErrNoRows) {
-			if kind == RepairFiles || kind == BatchRemove {
+			if kind == RebindFiles || kind == RepairFiles || kind == BatchRemove {
 				return errors.New("缺少媒体库操作日志，取消提交")
 			}
 			return fn(tx)

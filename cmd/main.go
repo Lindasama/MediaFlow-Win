@@ -14,6 +14,7 @@ import (
 
 	"mediaflow/internal/config"
 	"mediaflow/internal/database"
+	"mediaflow/internal/deploy"
 	"mediaflow/internal/parser"
 	"mediaflow/internal/scheduler"
 	"mediaflow/internal/server"
@@ -36,12 +37,35 @@ func run(args []string) (err error) {
 	if err != nil {
 		return err
 	}
+	if len(args) > 0 && args[0] == "service" {
+		return deploy.Service(args[1:], func(ctx context.Context) error { return runApp(ctx, dir, false) })
+	}
+	if len(args) == 1 && args[0] == "paused" {
+		return runApp(context.Background(), dir, true)
+	}
 	if len(args) > 0 {
 		if args[0] != "notify" {
 			return errors.New("usage: MediaFlow.exe [notify --path ... --root ... --name ... --category ... --hash ... --token ...]")
 		}
 		return notify(dir, args[1:])
 	}
+	return runApp(context.Background(), dir, false)
+}
+
+func runApp(parent context.Context, dir string, paused bool) (err error) {
+	var update *deploy.Package
+	defer func() {
+		if update != nil && err == nil {
+			err = update.Apply(dir)
+			if err != nil {
+				logs, e := parser.StateDir(dir, "logs")
+				if e == nil {
+					e = parser.StateWrite(filepath.Join(logs, "update-error.log"), []byte(err.Error()))
+				}
+				err = errors.Join(err, e)
+			}
+		}
+	}()
 	c, err := config.Load(dir)
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
 		return fmt.Errorf("load config: %w", err)
@@ -61,7 +85,7 @@ func run(args []string) (err error) {
 		}
 		err = errors.Join(err, e)
 	}()
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
+	ctx, stop := signal.NotifyContext(parent, os.Interrupt)
 	defer stop()
 	bind := c.ListenAddress()
 	listener, err := net.Listen("tcp4", bind)
@@ -75,13 +99,16 @@ func run(args []string) (err error) {
 	if err != nil {
 		return errors.Join(err, listener.Close())
 	}
-	return serve(ctx, listener, dir, c)
+	return serveApp(ctx, listener, dir, c, paused, &update)
 }
 
 func address(port int) string { return fmt.Sprintf("127.0.0.1:%d", port) }
 
 func serve(ctx context.Context, listener net.Listener, dir string, c config.Config) (err error) {
-	paused := false
+	var update *deploy.Package
+	return serveApp(ctx, listener, dir, c, false, &update)
+}
+func serveApp(ctx context.Context, listener net.Listener, dir string, c config.Config, paused bool, update **deploy.Package) (err error) {
 	for {
 		var app *server.App
 		err = serveSession(ctx, listener, dir, c, paused, &app)
@@ -94,6 +121,9 @@ func serve(ctx context.Context, listener net.Listener, dir string, c config.Conf
 			return err
 		}
 		if ctx.Err() != nil || app.Shutdown {
+			if ctx.Err() == nil {
+				*update = app.Upgrade
+			}
 			if app.Next != nil {
 				err = errors.Join(err, app.Next.Close())
 			}
@@ -161,6 +191,14 @@ func serveSession(ctx context.Context, listener net.Listener, dir string, c conf
 		WriteTimeout: 30 * time.Second, IdleTimeout: 60 * time.Second, MaxHeaderBytes: 32 << 10,
 	}
 	work, stop := context.WithCancel(ctx)
+	if c.Tray {
+		done := make(chan struct{})
+		go func() {
+			defer close(done)
+			app.RunTray(work)
+		}()
+		defer func() { stop(); <-done }()
+	}
 	maintenance := make(chan struct{})
 	go func() { defer close(maintenance); app.RunData(work) }()
 	defer func() { stop(); <-maintenance }()

@@ -11,8 +11,9 @@ import (
 	"mediaflow/internal/parser"
 )
 
+func archiveRoot(library string) string { return filepath.Dir(filepath.Dir(filepath.Dir(library))) }
 func (e *Engine) webLibrary(p publication) string {
-	return filepath.Join(e.root, "Anime", "WEBrip", filepath.Base(p.lib))
+	return filepath.Join(e.target("WEBrip"), "Anime", "WEBrip", filepath.Base(p.lib))
 }
 
 // Artwork still used by other Serial seasons needs a separate copy.
@@ -76,8 +77,16 @@ func (t *fileTxn) relocate(ctx context.Context, db *database.Store, key database
 		return out, err
 	}
 	out = database.PublishedFile{Path: dest, Size: f.Size, Modified: f.Modified}
-	if keep {
+	if keep || !strings.EqualFold(filepath.VolumeName(from), filepath.VolumeName(to)) || (len(t.log.Libraries) == 2 && !strings.EqualFold(archiveRoot(t.log.Libraries[0]), archiveRoot(t.log.Libraries[1]))) {
 		out.Modified, err = t.copyShared(ctx, from, to)
+		if err == nil && !keep {
+			if err = equalContent(ctx, from, to, f.Size); err != nil {
+				return out, err
+			}
+			if _, err = parser.Native(f.Path + ".undo"); err == nil {
+				err = t.move(ctx, from, from+".undo", f.Size, f.Modified)
+			}
+		}
 	} else {
 		err = t.move(ctx, from, to, f.Size, f.Modified)
 	}
@@ -96,6 +105,25 @@ func (e *Engine) archiveSeason(ctx context.Context, db *database.Store, key data
 		selected[p.r.ID] = true
 	}
 	first := items[0]
+	if e.reserve > 0 && !strings.EqualFold(e.rootFor(first.lib), e.target("WEBrip")) {
+		free, err := (&Engine{root: e.target("WEBrip")}).AvailableSpace()
+		if err != nil {
+			return err
+		}
+		seen := map[string]bool{}
+		for _, pub := range items {
+			for _, f := range pub.files {
+				if seen[f.Path] {
+					continue
+				}
+				seen[f.Path] = true
+				if f.Size < 0 || uint64(f.Size) > free || free-uint64(f.Size) < e.reserve {
+					return ErrSpace
+				}
+				free -= uint64(f.Size)
+			}
+		}
+	}
 	for _, p := range items[1:] {
 		if !strings.EqualFold(p.lib, first.lib) {
 			return errors.New("同季存在多个作品目录，请核对后归档")

@@ -63,6 +63,10 @@ func TestSeasonBroadcast(t *testing.T) {
 			}
 			c.api = srv.URL
 			got, err := c.SeasonBroadcast(context.Background(), "tmdb", 5, 1)
+			if tc.name == "streaming before TV finale" && (got.Aired != 1 || got.Next != 2 || got.NextDate != "2999-01-02") {
+				t.Fatal("missing release calendar", got)
+			}
+			got.Aired, got.Next, got.NextDate = 0, 0, ""
 			if err != nil || got != tc.want {
 				t.Fatal(got, err)
 			}

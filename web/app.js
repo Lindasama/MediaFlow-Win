@@ -40,7 +40,7 @@ function proxyDraft(c){
 const groups=[
  {name:'目录与扫描',icon:'nas',fields:[
  ['source_paths','下载源目录','area',true,'D:\\Downloads','填写 MediaFlow 能读取的目录，每行一个。WebUI 仅接收这些目录内的文件，跨电脑可填写 NAS 共享路径。'],
- ['target_type','整理目标','target',true,'','每次只写入所选目标，已入库的文件不会随设置迁移。'],
+ ['target_type','整理目标','target',true,'','其余分类使用此默认目标。可在「分类与规则」单独指定路径。修改目标不会迁移历史文件。'],
  ['library_layout','媒体库分类','layout',true,'','动画剧集优先进入 BDrip（蓝光）或 Serial（连载）。放送状态在刮削后确定，不改动下载目录。'],
  ['auto_archive','完结自动归档','switch',true,'','开启后，非蓝光正片先放 Serial。确认本季完结且正片逐集齐全后，将已管理的 Serial 文件移至 WEBrip。含既有入库记录，特典不参与。'],
  ['auto_upgrade_bd','蓝光自动洗版','switch',true,'','核实蓝光、旧版和外挂字幕后，将同作品同季集的唯一旧版转入暂存。可在版本管理中恢复或保留双版。'],
@@ -48,6 +48,8 @@ const groups=[
  ['version_retention_days','旧版保留天数','number',true,'0','0 表示永久保留。设置 1 至 3650 天后，含已暂存的旧版，到期且替代版核实有效时将永久清理。关闭自动洗版不影响此项。'],
  ['local_root','本地媒体库目录','text',true,'D:\\Media','填写本地绝对路径，与下载源目录分开。'],
  ['nas_unc_root','NAS 根目录','text',true,'\\\\192.168.1.100\\Media','请填写 UNC 共享路径，不支持映射盘符。'],
+ ['resume_transfers','视频断点续传','switch',false,'','中断后保留本任务的 .part 文件。重试时逐字节核对前缀，再继续复制。'],
+ ['reserve_gb','目标磁盘预留空间（GiB）','number',false,'0','空间不足时等待重试，0 表示不额外预留。'],
  ['scan_interval_minutes','扫描间隔（分钟）','number'],['port','Web 服务端口','number'],
  ['lan_enabled','局域网访问','switch',true,'','在部署电脑上切换。开启后本机和局域网都需使用 admin 登录。仅在可信内网使用 HTTP。']]},
  {name:'qBittorrent',icon:'terminal',fields:[
@@ -63,6 +65,11 @@ const groups=[
  ['metadata_fallbacks','备用来源顺序','fallback',true,'','未匹配或请求失败时按顺序尝试，未配置密钥的 TMDB 会跳过。已绑定的条目固定使用原来源。'],
  ['bangumi_aliases','使用 Bangumi 别名辅助 TMDB 搜索','switch',true,'','TMDB 标题匹配度不足时，用 Bangumi 核对别名，再以原名和中文名查询 TMDB。即使关闭备用来源也可使用。'],
  ['series_memory','系列指纹记忆','memory',true,'','识别成功后，同目录、同片名、同年份和同季的后续分集会沿用来源、条目和集号偏移。'],
+ ['global_series','跨目录识别同一系列','switch',true,'','复用人工核对过的系列和别名。已确认的映射发生冲突时转入人工确认。'],
+ ['allow_missing_art','允许先入库再补图','switch',true,'','图片下载或校验失败时先保存视频与 NFO，后台重试补图。关闭时仍要求图片校验通过。'],
+ ['title_provider','标题优先来源','supplement',true,'','可用于生成中文目录名。切换后建议先做详细预演，确认已有系列不会拆分目录。'],
+ ['plot_provider','简介优先来源','supplement',false,'','在系列记忆中关联不同来源的 ID 后生效。'],
+ ['art_provider','图片优先来源','supplement',false,'','没有关联条目时沿用主来源。'],
  ['tmdb_api_key','TMDB API Key','password',true],
  ['regex_replacements','文件名正则替换','area',true,'{}','使用 JSON 对象，键是正则表达式，值是替换文本。'],
  ['aliases','全局别名','area',true,'[]','填写 JSON 数组，例如 [{"canonical":"学生会也有洞！","names":["學生會也有洞！"],"enabled":true}]。仅用于尚未绑定的标题搜索。']]},
@@ -72,11 +79,15 @@ const groups=[
  ['emby_path_prefix','Emby 映射根目录','text',true,'\\\\server\\Media','与整理目标路径相同时留空。切换目标后请核对映射。']]},
  {name:'数据与共享',icon:'nas',fields:[
  ['cache_mb','磁盘缓存上限（MiB）','number',false,'0','默认 512 MiB。每 5 分钟清理到期和超额缓存。'],
- ['backup_hours','自动备份间隔（小时）','number',false,'0','0 表示关闭。首次空闲时备份，历史快照将持续保留。'],
+ ['backup_hours','自动备份间隔（小时）','number',false,'0','0 表示关闭。首次空闲时备份。'],
+ ['backup_keep','定时备份保留份数','number',false,'0','0 表示不限份数。只清理自动备份，始终保留最新一份。'],
+ ['backup_days','定时备份保留天数','number',false,'0','0 表示不限天数。每次自动备份成功后，按份数和天数清理。'],
  ['protect_credentials','Windows 当前用户保护','switch',true,'','保护新配置和新快照中的凭据。更换账户前切回便携模式。旧配置、旧库和迁移备份仍可能含有明文。'],
  ['share_mode','识别库共享','share',true,'','在数据管理中手动发布或预览订阅。仅同步目录编号、相对路径和识别信息。'],
  ['share_path','共享文件夹','text',true,'\\\\NAS\\MediaFlow','使用已存在且独立于下载目录、程序和媒体库的文件夹。请只指定一个发布端。']]},
- {name:'刮削网络',icon:'pulse',fields:[]}
+ {name:'刮削网络',icon:'pulse',fields:[]},
+ {name:'分类与规则',icon:'nas',fields:[]},
+ {name:'部署维护',icon:'terminal',fields:[]}
 ];
 const states={DETECTED:'等待中',SCRAPING:'刮削中',TRANSFERRING:'传输中',VERIFYING:'校验中',COMPLETED:'已入库',MANUAL_REVIEW:'待确认',FAILED:'失败'};
 const fmtBytes=n=>{
@@ -99,8 +110,17 @@ async function api(path,method='GET',body,signal){
  if(!res.ok)throw Error(result?.error||'请求失败（HTTP '+res.status+'）');
  return result;
 }
+const portableKeys=['auto_archive','auto_upgrade_bd','auto_repair','metadata_provider','metadata_fallbacks','bangumi_aliases','series_memory','regex_replacements','aliases','global_series','title_provider','art_provider','plot_provider','resume_transfers','reserve_gb','allow_missing_art','organize_rules','network_retries','scan_interval_minutes','anime_downloads','library_layout'];
+function saveJSON(name,value){
+ const link=document.createElement('a');
+ link.href=URL.createObjectURL(new Blob([JSON.stringify(value,null,2)],{type:'application/json'}));
+ link.download='MediaFlow-'+name+'.json';link.click();setTimeout(()=>URL.revokeObjectURL(link.href),5000)
+}
 const app=Vue.createApp({
- data:()=>({nav,groups,providers,provider:'tmdb',view:'queue',host:location.host,data:{progress:{}},stats:{},offline:false,refreshError:'',
+ data:()=>({nav,groups,providers,states,
+ collections:['Serial','WEBrip','BDrip','AMovies','Movies','Episodes'],
+ actions:{normal:'默认整理',ignore:'跳过',review:'人工确认',window:'指定时段',Serial:'动画 → Serial',BDrip:'动画 → BDrip',WEBrip:'动画 → WEBrip'},
+ ruleTest:{name:'',category:'',size:0},ruleResult:'',admin:null,updateInfo:null,downloads:null,downloadQuery:'',rebind:null,provider:'tmdb',view:'queue',host:location.host,data:{progress:{}},stats:{},offline:false,refreshError:'',
  page:1,keyword:'',status:'',rows:[],total:0,chosen:[],serial:0,busy:false,scanning:false,toast:null,
  binding:false,kind:'movie',byID:false,term:'',matches:null,match:null,season:1,start:1,offset:0,undo:null,
  group:0,cfg:null,command:'',series:[],seriesQuery:'',seriesOpen:false,
@@ -114,6 +134,8 @@ const app=Vue.createApp({
  tracking:{items:[]},seasonQuery:'',seasonFilter:'all',seasonLimit:24,checking:'',seasonsAt:0,
  lan:{},newPassword:'',repeatPassword:'',serviceState:'',preview:null,previewQuery:'',previewLimit:60,hints:{}}),
  computed:{
+  calendar(){return this.tracking.items.filter(s=>s.next_date).sort((a,b)=>a.next_date.localeCompare(b.next_date))},
+  downloadRows(){return (this.downloads?.items||[]).filter(d=>[d.name,d.title].join(' ').toLowerCase().includes(this.downloadQuery.toLowerCase()))},
   probing(){return Object.keys(this.probePending).length>0},
   current(){return nav.find(n=>n.key===this.view)},
   bindRows(){
@@ -178,13 +200,14 @@ const app=Vue.createApp({
    })
   },
   scanSummary(){
-   const selected=new Set(this.scanRefs),seen=new Map(),collisions=new Set(),checks={};
+   const selected=new Set(this.scanRefs),seen=new Map(),collisions=new Set(),checks={},roots={};
    let bytes=0,unchecked=0,replace=0,blocked=0;
    for(const i of this.preview?.items||[]){
     if(i.ref&&!this.canSelect(i))blocked++;
     if(!selected.has(i.ref))continue;
     const d=i.detail;
     bytes+=d?.bytes||i.size;
+    if(d?.root)roots[d.root]=(roots[d.root]||0)+(d.bytes||i.size);
     if(!d?.check){unchecked++;continue}
     if(d.action==='replace')replace++;
     checks[i.ref]=d.check;
@@ -193,7 +216,8 @@ const app=Vue.createApp({
      seen.set(id,i.ref)
     }
    }
-   return {bytes,unchecked,replace,blocked,collisions,checks}
+   const spaces=Object.entries(roots).map(([root,size])=>({root,size,free:this.preview.spaces?.[root]}));
+   return {bytes,unchecked,replace,blocked,collisions,checks,spaces}
   },
   visibleRefs(){return this.previewRows.filter(i=>this.canSelect(i)).map(i=>i.ref)},
   retryPreviewRefs(){return this.previewRows.filter(i=>i.ref&&!i.reason&&i.detail?.action==='error').map(i=>i.ref)},
@@ -364,7 +388,7 @@ const app=Vue.createApp({
   date(s){return new Date(s).toLocaleString('zh-CN',{month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hour12:false})},
   duration(n){let t=Math.floor(n/1e9);return [Math.floor(t/3600),Math.floor(t/60)%60,t%60].map(x=>String(x).padStart(2,'0')).join(':')},
   retryAt(r){const t=this.data.progress?.[r.id]?.RetryAt;return t&&!t.startsWith('0001')?this.date(t):''},
-  label(r){return this.retryAt(r)?'等待重试':states[r.status]},
+  label(r){return this.data.progress?.[r.id]?.Phase||(this.retryAt(r)?'等待重试':states[r.status])},
   go(tab){location.hash=tab},
   reloadPage(){location.reload()},
   chooseProvider(next){
@@ -407,7 +431,60 @@ const app=Vue.createApp({
   })},
   notify(text,error=false){clearTimeout(this.timer);this.toast={text,error};this.timer=setTimeout(()=>this.toast=null,error?6500:3000)},
   async run(fn){if(this.busy)return;this.busy=true;try{await fn()}catch(e){this.notify(e.message,true)}finally{this.busy=this.scanning=false}},
+  addRule(){
+   this.cfg.organize_rules.push({enabled:true,name:'规则 '+(this.cfg.organize_rules.length+1),pattern:'',category:'',min_mb:0,action:'review',start:0,end:8})
+  },
+  testRule(){this.run(async()=>{
+   this.ruleResult='';
+   const r=await api('rules/test','POST',{...this.ruleTest,size:this.ruleTest.size*1048576,rules:this.cfg.organize_rules});
+   this.ruleResult=r.rule.name?r.rule.name+' · '+this.actions[r.rule.action]+(r.rule.action==='window'&&!r.wait.startsWith('0001')?' · 等待至 '+this.date(r.wait):''):'未命中，按默认方式整理'
+  })},
+  waitingEpisodes(s){
+   const rows=this.downloads?.items||[];
+   return rows.filter(d=>d.id&&this.seasonKey(d)===this.seasonKey(s)&&s.missing.includes(d.episode))
+  },
+  notRequested(s){const found=new Set(this.waitingEpisodes(s).map(d=>d.episode));return s.missing.filter(n=>!found.has(n))},
+  downloadState(d){
+   const raw=({uploading:'做种中',stalledUP:'等待做种',pausedUP:'暂停做种',stoppedUP:'停止做种',forcedUP:'强制做种',queuedUP:'排队做种',downloading:'下载中',stalledDL:'等待连接',pausedDL:'下载暂停',stoppedDL:'下载停止',queuedDL:'排队下载',checkingUP:'校验中',checkingDL:'校验中',error:'下载错误',missingFiles:'文件丢失'})[d.state]||d.state;
+   const task=states[d.status]||(d.ready?'下载完成，待整理':'');
+   return [raw,task].filter(Boolean).join(' · ')||'等待下载'
+  },
+  copyMissing(s){this.run(async()=>{
+   const text=s.title+' S'+String(s.season).padStart(2,'0')+'E'+String(this.notRequested(s)[0]).padStart(2,'0');
+   try{await navigator.clipboard.writeText(text);this.notify('首个缺集搜索词已复制')}catch{window.prompt('请复制搜索词',text)}
+  })},
+  getDownloads(){this.run(async()=>{this.downloads=await api('tracking/downloads')})},
+  weekday(v){const d=new Date(v.slice(0,10)+'T12:00:00');return isNaN(d)?v:v.slice(0,10)+' 周'+'日一二三四五六'[d.getDay()]},
+  prepareRebind(s){this.rebind={action:'rebind',provider:s.provider,id:s.id,season:s.season,next_provider:s.provider,next_id:s.id,next_season:s.season,offset:0}},
+  installUpdate(){if(window.confirm('确认备份并升级到 v'+this.updateInfo.version+'？服务将短暂中断。'))this.adminAction('install',{version:this.updateInfo.version,confirm:true})},
+  adminAction(action='',body){this.run(async()=>{
+   const res=await api('admin/'+(action||'status'),body?'POST':'GET',body);
+   if(action==='diagnostics')saveJSON('diagnostics',res);
+   else if(action==='update')this.updateInfo=res;
+   else if(action==='install'){this.notify('已创建升级备份，即将重新启动');this.updateInfo=null}
+   else this.admin=res
+  })},
+  exportConfig(){saveJSON('preferences',{version:1,settings:Object.fromEntries(portableKeys.map(k=>[k,this.cfg[k]]))})},
+  importConfig(event){
+   const f=event.target.files[0];event.target.value='';if(!f)return;
+   this.run(async()=>{
+    if(f.size>1048576)throw Error('配置文件过大');
+    const x=JSON.parse(await f.text());
+    if(x?.version!==1||!x.settings||Array.isArray(x.settings)||typeof x.settings!=='object')throw Error('配置格式不受支持');
+    const draft={};
+    for(const key of Object.keys(x.settings)){
+     const val=x.settings[key];
+     if(!portableKeys.includes(key)||val==null||Array.isArray(this.cfg[key])!==Array.isArray(val)||typeof this.cfg[key]!==typeof val)throw Error('无法导入字段 '+key);
+     if(key==='organize_rules'&&(!Array.isArray(val)||val.length>100||val.some(v=>!v||typeof v!=='object'||Array.isArray(v))))throw Error('规则列表无效');
+     draft[key]=val
+    }
+    if(window.confirm('将载入 '+Object.keys(draft).length+' 项偏好，可能包含自动修复、洗版和整理规则。请核对后再保存。')){
+     Object.assign(this.cfg,draft);this.notify('偏好已载入，尚未保存')
+    }
+   })
+  },
   async route(){
+   this.admin=this.updateInfo=this.rebind=this.downloads=null;this.ruleResult='';
    this.resetProbes();this.showProxy=false;
    this.libraryChoice=null;this.repairMarked=[];
    this.restoreChoice=null;this.restoreMarked=[];this.excludedAt=0;this.excludeLimit=60;
@@ -428,6 +505,10 @@ const app=Vue.createApp({
      this.initialRetention=c.version_retention_days;
      this.proxyDraft=proxyDraft(c);
      c.network_retries??=2;
+     for(const k of ['resume_transfers','allow_missing_art','global_series','tray'])c[k]??=false;
+     for(const k of ['reserve_gb','backup_keep','backup_days'])c[k]??=0;
+     c.library_targets??={};c.organize_rules??=[];c.title_provider??='';c.plot_provider??='';c.art_provider??='';
+     if(this.group===7&&lan.local)this.adminAction();
      this.cfg={...c,aliases:JSON.stringify(c.aliases||[],null,2),qb_mappings:c.qb_mappings||[],source_paths:(c.source_paths||[]).join('\n'),categories:(c.categories||[]).join(', '),regex_replacements:JSON.stringify(c.regex_replacements||{},null,2)}
     }catch(e){this.notify(e.message,true)}
    }
@@ -507,7 +588,7 @@ const app=Vue.createApp({
    const view=this.view;
    return this.run(async()=>{
     const plan=await api('library/plan','POST',request);
-    if(this.view===view)this.libraryChoice={request,plan,work,label:{repair:'修复缺失文件',clear:'清除失效记录',undo:request.season==null?'整部回滚':'整季回滚'}[request.action]}
+    if(this.view===view)this.libraryChoice={request,plan,work,label:{rebind:'重新绑定本季',repair:'修复缺失文件',clear:'清除失效记录',undo:request.season==null?'整部回滚':'整季回滚'}[request.action]}
    })
   },
   startLibrary(){
@@ -516,6 +597,7 @@ const app=Vue.createApp({
    return this.run(async()=>{
     const job=await api('library/jobs','POST',{...c.request,version:c.plan.version,confirm:true});
     this.librarySeen=job.id;this.data.library_job=job;this.libraryChoice=null;
+    if(c.request.action==='rebind')this.rebind=null;
     await this.refresh()
    })
   },
@@ -681,6 +763,7 @@ const app=Vue.createApp({
     const summary=this.scanSummary;
     if(summary.collisions.size){this.notify('选中了重复目标，请只保留一份',true);return}
     const notes=[];
+    if(summary.spaces?.some(r=>r.free!=null&&r.free<r.size))notes.push('部分分类的预计写入量超过剩余空间');
     if(this.preview.available!=null&&summary.bytes>this.preview.available)notes.push('预计写入量超过目标可用空间，请确认已有足够空间');
     if(summary.unchecked)notes.push(summary.unchecked+' 个文件未经完整预演，将按常规流程识别');
     if(summary.replace)notes.push(summary.replace+' 个视频将替换已有版本');
@@ -805,6 +888,7 @@ const app=Vue.createApp({
   confirmUndo(){this.run(async()=>{await api('records/'+this.undo.id+'/undo','POST');this.undo=null;this.notify('回滚完成，已保留源文件');await this.refresh()})},
   save(){this.run(async()=>{
    const c={...this.cfg};
+   c.library_targets=Object.fromEntries(Object.entries(c.library_targets||{}).filter(([,v])=>v.trim()));
    if(this.probing)throw Error('请等待诊断结束或先取消诊断');
    c.proxy=c.proxy?.trim()||'';
    c.provider_proxies=this.networkOverrides();

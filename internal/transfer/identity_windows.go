@@ -21,6 +21,10 @@ func fileID(f *os.File) (string, error) {
 
 // Unlike os.Rename, MoveFile never replaces a destination created after
 // the preflight check.
+func singleLink(f *os.File) bool {
+	var info syscall.ByHandleFileInformation
+	return syscall.GetFileInformationByHandle(syscall.Handle(f.Fd()), &info) == nil && info.NumberOfLinks == 1
+}
 func renameNew(from, to string) error {
 	a, err := syscall.UTF16PtrFromString(from)
 	if err != nil {

@@ -24,16 +24,28 @@ const DefaultPort = 8080
 const Filename = "config.json"
 
 type Config struct {
-	Hybrid      bool     `json:"-"`
-	Revision    string   `json:"-"`
-	ConfigHash  string   `json:"-"`
-	Protect     bool     `json:"protect_credentials"`
-	RootIDs     []string `json:"root_ids"`
-	Aliases     []Alias  `json:"aliases"`
-	CacheMB     int      `json:"cache_mb"`
-	BackupHours int      `json:"backup_hours"`
-	SharePath   string   `json:"share_path"`
-	ShareMode   string   `json:"share_mode"`
+	AllowMissingArt bool              `json:"allow_missing_art,omitempty"`
+	BackupKeep      int               `json:"backup_keep,omitempty"`
+	BackupDays      int               `json:"backup_days,omitempty"`
+	GlobalSeries    bool              `json:"global_series,omitempty"`
+	TitleProvider   string            `json:"title_provider,omitempty"`
+	ArtProvider     string            `json:"art_provider,omitempty"`
+	PlotProvider    string            `json:"plot_provider,omitempty"`
+	Resume          bool              `json:"resume_transfers,omitempty"`
+	ReserveGB       int               `json:"reserve_gb,omitempty"`
+	Targets         map[string]string `json:"library_targets,omitempty"`
+	Rules           []Rule            `json:"organize_rules,omitempty"`
+	Tray            bool              `json:"tray,omitempty"`
+	Hybrid          bool              `json:"-"`
+	Revision        string            `json:"-"`
+	ConfigHash      string            `json:"-"`
+	Protect         bool              `json:"protect_credentials"`
+	RootIDs         []string          `json:"root_ids"`
+	Aliases         []Alias           `json:"aliases"`
+	CacheMB         int               `json:"cache_mb"`
+	BackupHours     int               `json:"backup_hours"`
+	SharePath       string            `json:"share_path"`
+	ShareMode       string            `json:"share_mode"`
 	// AppDir is supplied by the running service, never by an HTTP or JSON client.
 	AppDir          string            `json:"-"`
 	Port            int               `json:"port"`
@@ -130,6 +142,9 @@ func (c Config) MetadataOrder() []string {
 }
 
 func (c Config) Validate(dir string) error {
+	if err := c.validateAutomation(dir); err != nil {
+		return err
+	}
 	if err := c.validateStorage(dir); err != nil {
 		return err
 	}

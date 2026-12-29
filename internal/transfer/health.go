@@ -49,6 +49,37 @@ func videoName(name string) bool {
 }
 
 func (e *Engine) CheckLibrary(ctx context.Context, db *database.Store, progress func(int)) (Health, error) {
+	if len(e.targets) > 0 {
+		total := Health{At: time.Now().UTC(), Counts: map[string]int{}, Items: []Finding{}}
+		for _, root := range e.roots() {
+			one := *e
+			one.root = root
+			one.targets = nil
+			h, err := one.CheckLibrary(ctx, db, func(n int) {
+				if progress != nil {
+					progress(total.Scanned + n)
+				}
+			})
+			if err != nil {
+				if ctx.Err() != nil {
+					return total, ctx.Err()
+				}
+				total.add("无法读取", root, err.Error())
+				continue
+			}
+			total.Scanned += h.Scanned
+			total.Managed += h.Managed
+			total.Issues += h.Issues
+			for k, v := range h.Counts {
+				total.Counts[k] += v
+			}
+			total.Items = append(total.Items, h.Items[:min(len(h.Items), 1000-len(total.Items))]...)
+			if h.Available != nil && (total.Available == nil || *h.Available < *total.Available) {
+				total.Available = h.Available
+			}
+		}
+		return total, nil
+	}
 	h := Health{At: time.Now().UTC(), Counts: map[string]int{}, Items: []Finding{}}
 	// A NAS root may include an adjacent Downloads folder. Do not report
 	// downloads as unmanaged library files, even for nested source roots.

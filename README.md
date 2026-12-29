@@ -1,42 +1,74 @@
 ![MediaFlow-Win · Windows 影视与番剧自动整理工具](docs/images/cover.svg)
 
 <p align="center">
-  <strong><a href="https://github.com/Lindasama/MediaFlow-Win/releases/download/v1.6.4/MediaFlow-Win-v1.6.4-windows-amd64.zip">下载 Windows x64 便携版</a></strong>
- 　·　<a href="https://github.com/Lindasama/MediaFlow-Win/releases/tag/v1.6.4">v1.6.4 更新说明</a>
+  <strong><a href="https://github.com/Lindasama/MediaFlow-Win/releases/download/v1.7.0/MediaFlow-Win-v1.7.0-windows-amd64.zip">下载 v1.7.0 · Windows x64 便携版</a></strong>
+ 　·　<a href="https://github.com/Lindasama/MediaFlow-Win/releases/tag/v1.7.0">更新说明</a>
  　·　<a href="docs/guide.md">使用指南</a>
  　·　<a href="https://github.com/Lindasama/MediaFlow-Win/issues">反馈问题</a>
 </p>
 
-**MediaFlow-Win** 把 qBittorrent 已完成的下载或指定目录里的视频整理到本地磁盘或 NAS。程序识别片名和季集，生成 Emby 可读取的 NFO、海报和背景图，再把视频和外挂字幕一起复制到媒体库。**下载源保持只读，可以继续做种。**
+**MediaFlow-Win** 将 qBittorrent 已完成的下载或指定目录里的视频整理到本地磁盘和 NAS。它识别片名、季集与特别篇，复制视频和外挂字幕，生成 Emby 可读取的 NFO、海报和背景图。**下载源保持只读，可以继续做种。**
 
-![传输监控，展示入库统计、传输进度、速度和任务队列](docs/images/dashboard.png)
+![v1.7.0 传输监控，显示断点续传已复用的大小、速度、剩余时间和任务队列](docs/images/dashboard.png)
 
-*截图来自 v1.6.4 控制台，片名、任务、传输速度和诊断耗时均为演示数据。*
+*以下界面均来自 v1.7.0 控制台。片名、路径、任务、速度和诊断结果使用演示数据。*
 
 ## 快速开始
 
-1. **解压运行**　下载 [Windows x64 压缩包](https://github.com/Lindasama/MediaFlow-Win/releases/download/v1.6.4/MediaFlow-Win-v1.6.4-windows-amd64.zip)，解压到下载源以外的可写目录，双击 `MediaFlow.exe`。无需另装 Go、数据库或 Web 服务。
+1. **解压运行**　下载 [Windows x64 压缩包](https://github.com/Lindasama/MediaFlow-Win/releases/download/v1.7.0/MediaFlow-Win-v1.7.0-windows-amd64.zip)，解压到下载源和媒体库以外的可写目录，双击 `MediaFlow.exe`。无需另装 Go、数据库或 Web 服务。
 2. **打开控制台**　在运行程序的电脑上访问 [http://127.0.0.1:8080/](http://127.0.0.1:8080/)。在「系统设置 → 目录与扫描」填写下载源和媒体库目录。
 3. **选择数据源**　在「元数据与解析」设置首选和备用来源。TMDB 需要 API Key，动画也可使用 Bangumi 或 AniList。
 4. **先预演一集**　在「传输监控 → 扫描预览」勾选文件，点击「详细预演」，核对匹配结果、目标路径和预计写入量，再点「所选入队」。
 
 > **升级已有版本**　先关闭旧服务并备份整个程序目录。保留 `config.json`、`data` 目录和原数据库，替换 `MediaFlow.exe` 后启动。较早版本用户请先阅读[存储迁移说明](docs/guide.md#升级到混合存储)。
 
-## v1.6.4 · 刮削网络
+## v1.7.0 新功能
 
-当片名能搜到、海报却下载失败时，打开「系统设置 → 刮削网络」，可以分别查看接口请求和海报下载的结果与耗时。
+| 使用场景 | 可以怎么做 |
+| --- | --- |
+| 连载放本地，完结后收进 NAS | 为六个分类单独设置根目录，开启完结归档，先用一集预演目标路径 |
+| 不希望特别篇混入正片 | 用文件名正则匹配 OVA、OAD 或 SP，转人工确认，保存前先试算 |
+| 同一作品有多个译名或集号错位 | 关联 TMDB、Bangumi 和 AniList 条目，选择标题、简介和图片来源，预演整季重新绑定 |
+| 想知道缺集是否正在下载 | 看放送日历和已播集数，按需对照 qBittorrent 当前进度 |
+| 传输中途断网，或海报下载失败 | 开启视频断点续传、预留磁盘空间，按需允许先入库再补图 |
+| 希望程序长期运行 | 设置定时备份和保留策略，按需要选择 Windows 桌面托盘或服务模式 |
 
-- TMDB、Bangumi、AniList 可各自选择跟随默认、直连或独立代理，支持 HTTP、HTTPS 和 SOCKS5。
-- 「诊断全部」使用尚未保存的设置。「对比直连」只用于本次测试，不会更改日常刮削线路。
-- 超时或连接中断默认最多重试 2 次，可设为 0 至 3 次。预演的单次请求总限时仍为 8 秒。
+### 分类与规则
 
-![刮削网络，展示三个来源的代理选择、接口与海报耗时，以及直连对照](docs/images/network.png)
+在「系统设置 → 分类与规则」中填入**媒体库根目录**。例如，`Serial` 填 `D:\Media`，连载动画会进入 `D:\Media\Anime\Serial`。将 `WEBrip` 设为 `\\NAS\Video` 后，满足归档条件的番剧会转入 `\\NAS\Video\Anime\WEBrip`。留空的分类沿用默认目标，修改路径不会自动搬迁旧库。
 
-## 追番与媒体库管理
+规则按顺序匹配，第一条命中的规则生效。下图中，`夏日航线 OVA.mkv` 会转入人工确认。「试算，不入队」只检查规则，实际文件路径和冲突请在「扫描预览」中核对。
 
-追番页面按季展示收集进度、缺集和多版本。开启完结归档后，连载动画先进入 `Anime\Serial`，确认完结且正片收齐后转入 `Anime\WEBrip`。蓝光版独立存放在 `Anime\BDrip`，可按需开启自动洗版。
+![六个分类的独立根目录，以及将特别篇转入人工确认的规则试算](docs/images/rules.png)
 
-![追番管理，展示连载番剧、完结缺集和已归档版本](docs/images/seasons.png)
+### 追番与下载进度
+
+在「追番管理」复查本季，区分待播集、已播缺集和多版本。点击「对照 qBittorrent」可查看已匹配单集的下载进度与做种状态。此操作只读查询，保留原有下载分类。
+
+完结归档与蓝光洗版可分别开启。完结且正片收齐后，连载版本从 `Serial` 归档到 `WEBrip`。蓝光版存入 `BDrip`，开启洗版后可在「版本管理」查看或恢复暂存的旧版。
+
+![放送日历、qBittorrent 下载进度和分季收集情况](docs/images/seasons.png)
+
+### Windows 托盘与维护
+
+在部署机打开「系统设置 → 部署维护」，开启托盘并保存。看到「托盘状态 · 已注册」后，在任务栏或隐藏图标区找到 <img src="internal/deploy/mediaflow.png" width="18" height="18" alt="MediaFlow 青绿色双箭头">，**左键打开控制台，右键打开设置**。需要无人登录运行时可改用 Windows 服务，服务模式没有桌面图标。
+
+![部署与维护中的托盘状态、登录启动、更新检查和偏好迁移](docs/images/deployment.png)
+
+[Windows 部署、旧版升级与恢复](docs/windows.md) · [数据管理白名单](docs/guide.md#数据管理白名单) · [应用备份与还原](docs/guide.md#体检通知和本机备份)
+
+<details>
+<summary><strong>排查刮削和图片下载问题</strong></summary>
+
+打开「系统设置 → 刮削网络」，分别检查接口与海报下载。TMDB、Bangumi 和 AniList 可独立选择默认代理、直连或指定代理。「诊断全部」会使用尚未保存的设置，「对比直连」只影响这次测试。
+
+![三个数据源的代理配置、接口和图片耗时、直连对照](docs/images/network.png)
+
+[分来源代理与连接诊断](docs/guide.md#分来源代理与连接诊断)
+
+</details>
+
+## 常用操作
 
 | 想做什么 | 去哪里操作 |
 | --- | --- |
@@ -58,4 +90,4 @@ $env:CGO_ENABLED = "0"
 go build -trimpath -ldflags="-s -w -H windowsgui" -o MediaFlow.exe ./cmd
 ```
 
-[构建与测试](docs/guide.md#windows-构建) · [HTTP 接口](docs/guide.md#http-接口) · [传输与文件校验](docs/guide.md#本地与-smb-传输) · [SHA-256 校验文件](https://github.com/Lindasama/MediaFlow-Win/releases/download/v1.6.4/MediaFlow-Win-v1.6.4-windows-amd64.zip.sha256)
+[构建与测试](docs/guide.md#windows-构建) · [HTTP 接口](docs/guide.md#http-接口) · [传输与文件校验](docs/guide.md#本地与-smb-传输) · [SHA-256 校验文件](https://github.com/Lindasama/MediaFlow-Win/releases/download/v1.7.0/MediaFlow-Win-v1.7.0-windows-amd64.zip.sha256)

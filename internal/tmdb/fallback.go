@@ -49,6 +49,12 @@ func (c *Client) resolveChecked(ctx context.Context, source string, bound *Bindi
 			alt.Title, alt.Alternate = f.Alternate, f.Title
 			parsed, m, e = c.lookup(ctx, provider, alt, nil)
 		}
+		if e == nil {
+			if f.Year > 0 && f.Year == m.Year {
+				note(ctx, 0, "年份一致")
+			}
+			c.enrich(ctx, parsed, &m)
+		}
 		if e == nil && check != nil {
 			e = check(m)
 		}
@@ -61,6 +67,7 @@ func (c *Client) resolveChecked(ctx context.Context, source string, bound *Bindi
 		if len(providers) == 1 {
 			return f, Metadata{}, e
 		}
+		note(ctx, 0, provider+" 未通过，尝试备用来源")
 		reasons = append(reasons, provider+" · "+e.Error())
 		if !errors.Is(e, ErrManualReview) {
 			// Preserve a retriable error when the remaining catalogues only reported misses.

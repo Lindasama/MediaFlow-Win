@@ -103,6 +103,12 @@ func (b *bundle) checkFiles(ctx context.Context, c *claim, dirExists bool) error
 				return err
 			}
 			if err = absent(native); err != nil {
+				if errors.Is(err, os.ErrExist) && suffix == ".part" && i.resume {
+					if err = i.resumable(ctx, c); err != nil {
+						return err
+					}
+					continue
+				}
 				if errors.Is(err, os.ErrExist) {
 					return fmt.Errorf("发现未清理的临时文件，已保留现场，请核对后重试: %w", err)
 				}
@@ -199,6 +205,15 @@ func (b *bundle) attempt(ctx context.Context, report func(Progress), c *claim) (
 	if err = b.preflight(ctx, c); err != nil {
 		return result, err
 	}
+	if b.reserve > 0 {
+		available, spaceErr := (&Engine{root: b.library}).AvailableSpace()
+		if spaceErr != nil {
+			return result, spaceErr
+		}
+		if available < uint64(b.total-b.items[0].offset)+b.reserve {
+			return result, ErrSpace
+		}
+	}
 	t, err := beginFiles(ctx, db, r, database.PublishFiles, b.library)
 	if err != nil {
 		return result, err
@@ -238,6 +253,7 @@ func (b *bundle) attempt(ctx context.Context, report func(Progress), c *claim) (
 		}
 		c.record.Status = database.Verifying
 	}
+	meter.Phase = ""
 	meter.Status = database.Verifying
 	meter.emit()
 	for _, i := range b.items {
@@ -270,7 +286,7 @@ func (b *bundle) attempt(ctx context.Context, report func(Progress), c *claim) (
 		finish, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
 		defer cancel()
 		t.committing = true
-		if err = db.CompleteTransfer(finish, r.ID, b.video, result.manifest...); err != nil {
+		if err = db.CompleteWithArt(finish, r.ID, b.video, b.pendingArt, result.manifest); err != nil {
 			return result, fmt.Errorf("入库登记失败: %w", err)
 		}
 	}

@@ -258,6 +258,9 @@ func (c *Client) resolveAnime(ctx context.Context, provider string, f parser.Fil
 				second = max(second, score)
 			}
 		}
+		if best >= minimumConfidence && best-second >= 0.05 {
+			note(ctx, int(best*100+0.5), provider+" 标题或别名唯一匹配")
+		}
 		if best < minimumConfidence || best-second < 0.05 {
 			return f, m, fmt.Errorf("%w: %s 中未找到唯一匹配的动画", ErrManualReview, provider)
 		}

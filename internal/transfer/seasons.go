@@ -129,6 +129,11 @@ func (e *Engine) RefreshLosses(ctx context.Context, db *database.Store, k databa
 }
 
 type Season struct {
+	Aired      int             `json:"aired"`
+	Next       int             `json:"next"`
+	NextDate   string          `json:"next_date"`
+	CaughtUp   bool            `json:"caught_up"`
+	Pending    []int           `json:"pending,omitempty"`
 	RepairIDs  []int64         `json:"repair_ids,omitempty"`
 	LostVideos []int64         `json:"lost_videos,omitempty"`
 	Provider   string          `json:"provider"`
@@ -204,14 +209,30 @@ func (e *Engine) describe(k database.SeasonKey, items []publication, c seasonChe
 	sort.SliceStable(s.Episodes, func(i, j int) bool { return s.Episodes[i].Number < s.Episodes[j].Number })
 	// With no declared total, only the gaps between received episodes are known.
 	upper := s.Expected
+	last := min(9999, s.Episodes[len(s.Episodes)-1].Number)
 	if upper == 0 {
-		upper = min(9999, s.Episodes[len(s.Episodes)-1].Number)
+		upper = last
+	}
+	s.Next, s.NextDate = b.Next, b.NextDate
+	if b.Airing && !b.Ended {
+		upper = max(last, min(9999, b.Aired))
+		if s.Expected > 0 {
+			upper = min(upper, s.Expected)
+		}
+		for n := upper + 1; n <= s.Expected; n++ {
+			s.Pending = append(s.Pending, n)
+		}
+	}
+	s.Aired = min(9999, max(0, b.Aired))
+	if b.Ended && !b.Airing && s.Expected > 0 {
+		s.Aired = s.Expected
 	}
 	for i := 1; i <= upper; i++ {
 		if seen[i] == 0 {
 			s.Missing = append(s.Missing, i)
 		}
 	}
+	s.CaughtUp = b.Airing && b.Aired > 0 && len(s.Missing) == 0 && s.Collected >= b.Aired && !extra && s.Issue == ""
 	if err := duplicateEditions(items); err != nil {
 		s.Issue = err.Error()
 	}
@@ -236,7 +257,7 @@ func (e *Engine) describe(k database.SeasonKey, items []publication, c seasonChe
 		if b.Airing {
 			s.Reason = "仍在连载，等待完结"
 		}
-	case len(s.Missing) > 0:
+	case len(s.Missing) > 0 || len(s.Pending) > 0:
 		s.State, s.Reason = "missing", "完结后仍有缺集，等待补齐"
 	default:
 		s.State, s.Reason = "ready", "已满足集数条件，等待文件核验和归档"

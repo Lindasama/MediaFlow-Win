@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="theme-color" content="#101317">
-<title>MediaFlow v1.6.4 · 媒体整理控制台</title>
+<title>MediaFlow v1.7.0 · 媒体整理控制台</title>
 <link rel="stylesheet" href="/tailwind.css">
 <link rel="stylesheet" href="/style.css">
 <script defer src="/vue.js"></script><script defer src="/app.js"></script>
@@ -13,7 +13,7 @@
 <div id="app" v-cloak>
 <aside>
  <a href="#queue" class="brand flex items-center gap-3"><svg width="34" height="36" viewBox="0 0 36 36" fill="none"><path d="M2 6Q2 2 6 4L28 16Q32 18 28 20L6 32Q2 34 2 30L2 23L12 18L2 13Z" fill="#4de4cb"/><path d="M12 6Q12 2 16 4L34 15Q37 18 34 21L16 32Q12 34 12 30V25L24 18L12 11Z" fill="#19a79e"/><path d="M2 13V6Q2 2 6 4L28 16L21 20Z" fill="#76f4dc"/></svg>MediaFlow</a>
-  <div class="eyebrow">工作空间 · v1.6.4</div>
+  <div class="eyebrow">工作空间 · v1.7.0</div>
  <nav><a v-for="n in nav" :href="'#'+n.key" :class="{selected:view===n.key}" :aria-current="view===n.key?'page':null"><ico :name="n.icon"></ico>{{n.name}}<small v-if="n.key==='review'&&stats.review">{{stats.review}}</small><small v-if="n.key==='notifications'&&data.unread">{{data.unread}}</small></a></nav>
  <div class="asidefoot">
   <div class="services"><div class="eyebrow">服务配置</div>
@@ -124,6 +124,7 @@
    </div>
    <div v-for="p in live" class="running">
     <div class="flex items-center justify-between gap-4"><strong class="truncate">{{base(p.Target)||'准备传输'}}</strong><span>{{p.Percent.toFixed(1)}}%</span></div>
+    <div v-if="p.Phase||p.Resumed" class="sub">{{p.Phase}} <span v-if="p.Resumed">· 已复用 {{bytes(p.Resumed)}}</span></div>
     <progress :value="p.Percent" max="100"></progress>
     <div class="flex flex-wrap gap-4 muted"><span>{{bytes(p.Bytes)}} / {{bytes(p.Total)}}</span><span>{{p.MBps.toFixed(2)}} MB/s</span><span>已用 {{duration(p.Elapsed)}}</span><span>预计剩余 {{duration(p.Remaining)}}</span></div>
    </div>
@@ -182,6 +183,18 @@
     <input type="search" v-model="seasonQuery" @input="seasonLimit=24" aria-label="搜索追番" placeholder="搜索片名、来源、条目编号">
    </div>
   </div>
+  <section class="panel mfTools">
+   <div class="mfLine"><h2>放送日历</h2><button v-if="data.qb_mode?.startsWith('webui')" :disabled="busy" @click="getDownloads">{{downloads?'刷新下载状态':'对照 qBittorrent'}}</button></div>
+   <div class="mfCalendar" v-if="calendar.length">
+    <button v-for="s in calendar" :key="seasonKey(s)" @click="seasonQuery=s.title;seasonLimit=24;seasonFilter='all'"><strong>{{weekday(s.next_date)}} · E{{s.next}}</strong><span>{{s.title}}</span></button>
+   </div>
+   <p v-else class="sub">复查本季后，将在这里显示有下次放送日期的番剧。</p>
+   <template v-if="downloads">
+    <div class="mfLine"><span>{{date(downloads.at)}} · {{downloads.items.length}} 个符合当前分类和映射的下载</span><a v-if="downloads.url" :href="downloads.url" rel="noreferrer" target="_blank">打开 WebUI ↗</a><input type="search" v-model="downloadQuery" aria-label="筛选下载" placeholder="筛选下载任务"></div>
+    <div class="mfList"><div class="mfLine" v-for="(d,j) in downloadRows" :key="j"><span class="path">{{d.name}}</span><span>{{(100*d.progress).toFixed(1)}}% · {{downloadState(d)}}</span></div></div>
+    <details v-if="downloads.absent.length"><summary>已入库，未在下载列表中找到的路径 · {{downloads.absent.length}}</summary><div class="mfList"><div class="path" v-for="p in downloads.absent">{{p}}</div></div></details>
+   </template>
+  </section>
   <div v-if="!seasonRows.length" class="panel empty seasonBlank"><ico name="film"></ico>{{tracking.items.length?'没有符合筛选条件的季':tracking.legacy?'旧版目录布局不支持动画追番统计':'当前媒体库暂无带入库清单的动画正片'}}</div>
   <div v-else class="seasonGrid">
    <article class="panel seasonCard" v-for="s in seasonRows.slice(0,seasonLimit)" :key="seasonKey(s)">
@@ -190,13 +203,24 @@
      <span class="stateChip" :class="{complete:s.broadcast==='已完结',problem:s.state==='issue'}">{{s.broadcast}}</span>
     </div>
     <div class="seasonNumbers"><span>已收 <strong>{{s.collected}}</strong> / {{s.expected||'未知'}} 集</span><span>{{Object.entries(s.folders).map(([name,n])=>name+' '+n).join('　')}}</span></div>
-    <div class="seasonBar" :class="{unknown:!s.expected}"><i :style="{width:s.expected?Math.min(100,100*(s.expected-s.missing.length)/s.expected)+'%':'0%'}"></i></div>
+    <div class="seasonBar" :class="{unknown:!s.expected}"><i :style="{width:s.expected?Math.min(100,100*s.collected/s.expected)+'%':'0%'}"></i></div>
     <div class="seasonNotes">
-     <div v-if="s.missing.length" class="warn">{{s.expected?'缺集':'已收范围内缺集'}}　{{episodeRanges(s.missing)}}</div>
+     <div v-if="s.aired" class="accepted">已播至 E{{s.aired}}{{s.caught_up?' · 已追平':''}}</div>
+     <div v-if="s.pending?.length" class="muted">待播或尚未确认　{{episodeRanges(s.pending)}}</div>
+     <div v-for="d in waitingEpisodes(s)" class="sub">E{{d.episode}} · {{(100*d.progress).toFixed(1)}}% · {{downloadState(d)}}</div>
+     <div v-if="notRequested(s).length" class="warn">{{s.expected?'缺集':'已收范围内缺集'}}　{{episodeRanges(notRequested(s))}} <button class="link" @click="copyMissing(s)">复制首个缺集搜索词</button></div>
      <div v-if="s.duplicates.length" class="warn">多版本　{{episodeRanges(s.duplicates)}}</div>
      <div :class="s.state==='issue'?'errorText':'muted'">{{s.reason}}</div>
      <details v-if="s.issue"><summary>查看复查问题</summary><div class="path errorText">{{s.issue}}</div></details>
      <div class="warn" v-if="s.repair_ids?.length">{{s.lost_videos?.length||0}} 个视频缺失，另有 {{s.repair_ids.length-(s.lost_videos?.length||0)}} 条记录缺少配套文件</div>
+     <button class="link" @click="prepareRebind(s)" :disabled="libraryBusy">修正本季绑定与集号 ›</button>
+     <div v-if="rebind&&seasonKey(rebind)===seasonKey(s)" class="mfRebind">
+      <label>新来源<select v-model="rebind.next_provider"><option v-for="(name,k) in providers" :value="k">{{name}}</option></select></label>
+      <label>作品 ID<input type="number" min="1" v-model.number="rebind.next_id"></label>
+      <label>目标季<input type="number" min="1" v-model.number="rebind.next_season"></label>
+      <label>集数偏移<input type="number" v-model.number="rebind.offset"></label>
+      <button :disabled="libraryBusy" @click="rebind=null">取消</button><button :disabled="libraryBusy" @click="planLibrary({...rebind})">预览新路径</button>
+     </div>
      <details><summary>查看分集路径</summary>
       <div class="episodePaths"><div class="path" v-for="e in s.episodes" :key="e.path"><b>E{{e.number}} · {{e.folder}}</b> <span class="warn" v-if="e.damaged">{{e.lost?'视频缺失':'配套文件缺失'}}</span> {{e.path}}</div></div>
      </details>
@@ -330,7 +354,7 @@
      <div class="opButtons"><button :disabled="busy" @click="loadBackups(true)">创建备份</button><button :disabled="busy" @click="loadBackups(false)">查看备份</button></div>
      <div v-if="backupsOpen" class="vaultList">
       <p v-if="!backups.length">尚无备份</p>
-      <div v-for="b in backups" class="backupRow"><span class="path">{{date(b.at)}} · {{bytes(b.size)}}</span><button v-if="lan.local" :disabled="busy||!data.paused" @click="restoreBackup(b)">恢复</button></div>
+      <div v-for="b in backups" class="backupRow"><span class="path">{{b.id?.startsWith('auto-')?'定时 · ':''}}{{date(b.at)}} · {{bytes(b.size)}}</span><button v-if="lan.local" :disabled="busy||!data.paused" @click="restoreBackup(b)">恢复</button></div>
      </div>
     </section>
     <section class="panel seasonTools ops vault">
@@ -470,9 +494,10 @@
   <div class="pager flex items-center justify-end gap-3" v-if="total>20"><button @click="changePage(-1)" :disabled="page<=1">上一页</button>{{page}} / {{Math.ceil(total/20)}}<button @click="changePage(1)" :disabled="page*20>=total">下一页</button></div>
  </section>
 
+ <p class="hint" v-if="data.pending_art&&['queue','history'].includes(view)">有 {{data.pending_art}} 条记录等待后台补图，视频已入库。</p>
  <template v-if="view==='settings'&&cfg">
   <p v-if="stats.active" class="hint">保存设置将重载服务，未完成的传输会重新排队。建议等待当前任务完成后再保存。</p>
-  <div class="settingTabs flex flex-wrap gap-2"><button v-for="(g,i) in groups" :class="{picked:group===i}" @click="group=i">{{g.name}}</button></div>
+  <div class="settingTabs flex flex-wrap gap-2"><button v-for="(g,i) in groups" :class="{picked:group===i}" @click="group=i;if(i===7&&lan.local)adminAction()">{{g.name}}</button></div>
   <section v-if="group===5" class="panel settings networkSettings ops">
    <div class="seasonHeading">
     <h2><ico name="pulse"></ico>刮削网络</h2>
@@ -521,6 +546,66 @@
     </div>
    </article>
   </section>
+  <section v-else-if="group===6" class="panel settings mfTools">
+   <h2>分类目标</h2>
+   <p class="sub">填写本机或 NAS 的媒体库根目录，留空沿用默认目标。程序自动追加分类子目录。切换路径前请先确认旧目标下的记录仍可访问。</p>
+   <div class="fields grid md:grid-cols-2 gap-6">
+    <label v-for="k in collections" :key="k">{{collections.indexOf(k)<3?'Anime / ':''}}{{k}}
+     <input v-model.trim="cfg.library_targets[k]" :placeholder="cfg.target_type==='local'?cfg.local_root:cfg.nas_unc_root">
+    </label>
+   </div>
+   <div class="mfLine"><h2>整理规则</h2><button :disabled="cfg.organize_rules.length>=100" @click="addRule">＋ 添加规则</button></div>
+   <p class="sub">从上往下取首条命中规则，每条的非空条件需同时满足。匹配文件名时忽略大小写，时段以部署机时间为准。</p>
+   <article v-for="(r,j) in cfg.organize_rules" :key="j" class="mfRule">
+    <div class="mfLine"><label><input type="checkbox" v-model="r.enabled"> 启用 {{j+1}}</label><input v-model.trim="r.name" aria-label="规则名"><button :disabled="!j" @click="cfg.organize_rules.splice(j-1,0,...cfg.organize_rules.splice(j,1))">上移</button><button :disabled="j===cfg.organize_rules.length-1" @click="cfg.organize_rules.splice(j+1,0,...cfg.organize_rules.splice(j,1))">下移</button><button class="removeTask" @click="cfg.organize_rules.splice(j,1)">删除</button></div>
+    <div class="mfColumns">
+     <label>文件名正则<input v-model="r.pattern" placeholder="OVA|OAD"></label>
+     <label>下载分类<input v-model.trim="r.category" placeholder="不限"></label>
+     <label>最小 MiB<input type="number" min="0" v-model.number="r.min_mb"></label>
+     <label>执行动作<select v-model="r.action"><option v-for="(n,k) in actions" :value="k">{{n}}</option></select></label>
+     <template v-if="r.action==='window'"><label>起始小时<input type="number" min="0" max="23" v-model.number="r.start"></label><label>结束小时（不含）<input type="number" min="0" max="23" v-model.number="r.end"></label></template>
+    </div>
+   </article>
+   <h2>试算当前规则</h2>
+   <div class="mfColumns">
+    <label>示例文件名<input v-model="ruleTest.name" placeholder="Anime - 01.mkv"></label>
+    <label>下载分类<input v-model="ruleTest.category"></label>
+    <label>大小 MiB<input type="number" min="0" v-model.number="ruleTest.size"></label>
+    <button :disabled="busy||!ruleTest.name" @click="testRule">试算，不入队</button>
+   </div>
+   <p v-if="ruleResult" class="accepted">{{ruleResult}}</p>
+  </section>
+  <section v-else-if="group===7" class="panel settings mfTools">
+   <h2>部署与维护</h2>
+   <p v-if="!lan.local" class="sub">请在部署机通过 127.0.0.1 访问此页。</p>
+   <template v-else>
+    <label>Windows 托盘图标（保存设置后生效）<select v-model="cfg.tray"><option :value="false">关闭</option><option :value="true">开启</option></select></label>
+    <div v-if="data.tray_status" aria-live="polite" class="sub" :class="{warn:['retrying','service','error'].includes(data.tray_status.state),accepted:data.tray_status.state==='ready'}">
+     <strong>托盘状态 · {{({off:'已关闭',starting:'正在注册',ready:'已注册',retrying:'等待 Windows 任务栏，正在重试',service:'服务模式',error:'注册失败'})[data.tray_status.state]}}</strong>
+     <div v-if="data.tray_status.state==='ready'">青绿色双箭头图标可能在任务栏的隐藏图标区域。左键打开控制台，右键打开设置。</div>
+     <div v-if="data.tray_status.message" class="path">{{data.tray_status.message}}</div>
+     <div v-if="cfg.tray!==(data.tray_status.state!=='off')">已更改开关，请保存设置。</div>
+    </div>
+    <div class="mfLine"><h3>程序与登录会话</h3><button :disabled="busy" @click="adminAction()">刷新</button></div>
+    <template v-if="admin">
+     <p>MediaFlow v{{admin.version}} · {{admin.mode}}</p>
+     <div class="mfLine">
+      <button v-if="admin.desktop" :disabled="busy||!!admin.startup_error" @click="adminAction('startup',{enabled:!admin.startup})">{{admin.startup?'取消随 Windows 登录启动':'随 Windows 登录启动'}}</button>
+      <button :disabled="busy" @click="adminAction('update')">检查 GitHub 更新</button>
+      <button :disabled="busy" @click="adminAction('diagnostics')">导出脱敏诊断</button>
+     </div>
+     <p v-if="admin.startup_error" class="warn">{{admin.startup_error}}</p>
+     <div v-if="updateInfo" class="mfLine"><span>最新发布 v{{updateInfo.version}} · {{updateInfo.newer?'有可用更新':'当前无需更新'}}</span>
+      <button v-if="updateInfo.newer&&admin.desktop" :disabled="busy||!data.paused||stats.active" @click="installUpdate">备份并升级</button></div>
+     <p class="sub">升级前请暂停队列并等待空闲。Windows 服务需手动停服升级。安装和移除请在管理员终端使用 MediaFlow.exe service install 或 remove。</p>
+     <div v-for="d in admin.sessions" :key="d.id" class="mfLine"><span>{{d.ip}} · {{date(d.expires)}} 到期</span><span v-if="d.current" class="accepted">当前会话</span><button v-else @click="adminAction('revoke',{id:d.id})" :disabled="busy">撤销会话</button></div>
+     <p v-if="!admin.sessions.length" class="sub">暂无登录会话</p>
+    </template>
+    <h3>整理偏好迁移</h3>
+    <p class="sub">仅导出整理、识别、扫描偏好和规则，不包含凭据、目录设置或白名单。自定义别名和规则可能含有私人信息。</p>
+    <div class="mfLine"><button @click="exportConfig">导出偏好</button><button @click="$refs.prefFile.click()">导入到草稿</button><input ref="prefFile" type="file" hidden accept=".json" @change="importConfig"></div>
+   </template>
+  </section>
   <section v-else class="panel settings">
    <h2><ico :name="groups[group].icon"></ico>{{groups[group].name}}</h2>
    <button v-if="group===2" class="link networkJump" @click="group=5">配置代理、重试和连接诊断 ›</button>
@@ -538,6 +623,7 @@
      <select v-if="f[2]==='target'" v-model="cfg.target_type"><option value="nas">NAS 共享目录</option><option value="local">本地磁盘</option></select>
      <select v-else-if="f[2]==='layout'" v-model="cfg.library_layout"><option value="categorized">Anime / AMovies / Movies / Episodes</option><option value="merged">Anime / Movies（含动画电影）/ Episodes</option><option value="legacy">兼容旧版 · 电影 / 剧集</option></select>
      <select v-else-if="f[2]==='discovery'" v-model="cfg.qb_mode"><option value="directory">本机通知与目录扫描</option><option value="webui_preview">WebUI · 手动预览后入队</option><option value="webui_auto">WebUI · 自动获取已完成任务</option></select>
+     <select v-else-if="f[2]==='supplement'" v-model="cfg[f[0]]"><option value="">沿用主来源</option><option v-for="(name,key) in providers" :value="key">{{name}}</option></select>
      <select v-else-if="f[2]==='provider'" :value="cfg.metadata_provider" @change="chooseProvider($event.target.value)"><option v-for="(name,key) in providers" :value="key">{{name}}</option></select>
      <select v-else-if="f[2]==='fallback'" v-model="fallbackChoice"><option v-for="choice in fallbackOptions" :value="choice.value">{{choice.text}}</option></select>
      <select v-else-if="f[2]==='memory'" v-model="cfg.series_memory"><option :value="true">开启记忆</option><option :value="false">暂停学习与复用</option></select>
@@ -653,6 +739,7 @@
    </div>
    <p class="errorText">将撤回所列在库版本，删除本批独占的 {{libraryChoice.plan.file_count}} 个文件。源视频加入排除管理。其他记录共用的文件和暂存版本会保留。</p>
   </template>
+  <p v-else-if="libraryChoice.request.action==='rebind'" class="warn">逐集核验源文件，重新生成元数据和路径，撤回旧版独占文件。各集分别提交，停止或失败不会撤销已完成的集。{{data.paused?'请先恢复队列。':''}}</p>
   <p v-else-if="libraryChoice.request.action==='clear'" class="warn">只清除主视频已缺失的入库记录和归属信息，保留残留文件。不会加入排除，后续自动扫描可能重新入库。若想保留原有文件并补齐缺失，请改用修复。</p>
   <template v-else>
    <p>按原入库路径和绑定补齐 {{libraryChoice.plan.file_count}} 个文件。已有文件保留不变。每条记录单独核验和提交，失败原因可在通知中心查看。</p>
@@ -662,13 +749,13 @@
    <div v-for="item in libraryChoice.plan.items" :key="item.record.id">
     <strong>#{{item.record.id}} · {{item.record.title}}</strong>
     <span v-if="item.missing_video" class="warn">　视频已缺失</span>
-    <div class="path">{{item.record.target_path}}</div>
+    <div class="path">{{item.record.target_path}}</div><div class="path accepted" v-if="item.next_target">→ {{item.next_target}}</div>
     <div class="path muted">来源　{{item.record.source_path}}</div>
     <details v-if="item.paths.length"><summary>涉及 {{item.paths.length}} 个文件</summary><div class="path" v-for="p in item.paths">{{p}}</div></details>
    </div>
   </div>
   <div class="restoreActions"><button @click="closeDialog" :disabled="busy">取消</button>
-   <button :class="libraryChoice.request.action==='repair'?'primary':'destructive'" :disabled="libraryBusy||(data.paused&&libraryChoice.request.action==='repair')" @click="startLibrary">确认{{libraryChoice.label}}</button>
+   <button :class="['repair','rebind'].includes(libraryChoice.request.action)?'primary':'destructive'" :disabled="libraryBusy||(data.paused&&['repair','rebind'].includes(libraryChoice.request.action))" @click="startLibrary">确认{{libraryChoice.label}}</button>
   </div>
  </section>
 </div>
@@ -746,6 +833,8 @@
       <div v-if="i.reason" class="path muted">{{i.reason}}</div>
       <template v-else-if="i.detail">
        <div v-if="i.detail.title" class="path">{{providers[i.detail.provider]}} #{{i.detail.metadata_id}} · {{i.detail.title}} <span v-if="i.detail.episode">S{{i.detail.season}}E{{i.detail.episode}}</span></div>
+       <div class="sub" v-if="i.detail.evidence?.length">{{i.detail.confidence?'标题相似度 '+i.detail.confidence+'% · ':''}}{{i.detail.evidence.join(' · ')}}</div>
+       <div class="warn" v-if="i.detail.pending_art?.length">入库后补图 · {{i.detail.pending_art.join('、')}}</div>
        <div v-if="i.detail.target" class="path accepted">→ {{i.detail.target}}</div>
        <div v-if="i.detail.message" class="path errorText">{{i.detail.message}}</div>
        <div class="path muted" v-if="i.detail.check">预计写入 {{bytes(i.detail.bytes)}} · 外挂字幕 {{i.detail.subtitles}} 个</div>
@@ -764,6 +853,7 @@
     <div><strong>已选 {{scanRefs.length}} 个 · 约 {{bytes(scanSummary.bytes)}}</strong>
      <div class="sub">{{scanSummary.unchecked?scanSummary.unchecked+' 个未完整预演，仅计视频大小':'包含字幕和元数据，未扣减被替换文件'}}</div>
      <div v-if="preview.available!=null" class="sub" :class="{warn:scanSummary.bytes>preview.available}">目标可用 {{bytes(preview.available)}}{{scanSummary.bytes>preview.available?' · 预计写入量超过可用空间':''}}</div>
+     <template v-if="preview.spaces"><div v-for="r in scanSummary.spaces" :key="r.root" class="sub path" :class="{warn:r.free==null||r.size>r.free}">{{r.root}} · 预计 {{bytes(r.size)}} / 扣除预留后可用 {{r.free==null?'未知':bytes(r.free)}}</div></template>
      <div v-if="preview.space_error" class="sub warn">{{preview.space_error}}</div>
     </div>
     <div class="scanButtons">

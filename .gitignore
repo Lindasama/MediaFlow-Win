@@ -8,6 +8,7 @@
 /exports/
 /logs/
 /MediaFlow.Backups/
+/updates/
 /.mediaflow.lock
 /.migration-*
 /config.json.bak

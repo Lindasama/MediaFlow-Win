@@ -195,6 +195,9 @@ func (a *App) startScan(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *App) inspectCandidate(ctx context.Context, src database.Source) (out transfer.Preview, err error) {
+	if rule := a.cfg.MatchRule(src.Path, src.Category, src.Size); rule.Action == "review" {
+		return out, errors.Join(tmdb.ErrManualReview, errors.New("规则要求人工确认 · "+rule.Name))
+	}
 	p, err := a.tmdb.PreparePreview(ctx, a.db, src.Path)
 	if err != nil {
 		return out, err
@@ -280,7 +283,15 @@ func (a *App) executeScan(ctx context.Context, req scanRequest, progress scanPro
 		if err := progress.update(ctx, "inspect", len(items), len(items), "查询目标可用空间"); err != nil {
 			return &p, 0, err
 		}
-		if available, err := a.engine.AvailableSpace(); err != nil {
+		if len(a.cfg.Targets) > 0 || a.cfg.ReserveGB > 0 {
+			roots := map[string]bool{}
+			for _, item := range items {
+				if d := item.Detail; d != nil && d.Root != "" {
+					roots[d.Root] = true
+				}
+			}
+			p.Spaces = a.engine.Capacity(roots)
+		} else if available, err := a.engine.AvailableSpace(); err != nil {
 			p.SpaceError = "无法读取目标剩余空间，请手动核对"
 		} else {
 			p.Available = &available

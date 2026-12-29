@@ -21,12 +21,13 @@ func (e *Engine) library(r database.Record) (string, error) {
 	if r.MediaType == "tv" {
 		dir = filepath.Dir(dir)
 	}
-	if !parser.Within(e.root, dir) || strings.EqualFold(e.root, dir) {
+	root := e.rootFor(dir)
+	if !parser.Within(root, dir) || strings.EqualFold(root, dir) {
 		return "", errors.New("目标不在当前媒体库下，请切换回原整理目标")
 	}
 	inCollection := func(names ...string) bool {
 		for _, name := range names {
-			if strings.EqualFold(filepath.Dir(dir), filepath.Join(e.root, filepath.FromSlash(name))) {
+			if strings.EqualFold(filepath.Dir(dir), filepath.Join(root, filepath.FromSlash(name))) {
 				return true
 			}
 		}
@@ -85,7 +86,7 @@ func (e *Engine) Undo(ctx context.Context, db *database.Store, id int64) (err er
 	if err != nil {
 		return err
 	}
-	rel, err := filepath.Rel(e.root, lib)
+	rel, err := filepath.Rel(e.rootFor(lib), lib)
 	if err != nil {
 		return err
 	}

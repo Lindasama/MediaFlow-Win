@@ -97,7 +97,7 @@ func (c Config) validateStorage(dir string) error {
 		if parser.Within(root, dir) {
 			return errors.New("程序目录不能位于下载目录")
 		}
-		for _, name := range []string{"data", "cache", "backups", "MediaFlow.Backups", "logs", "exports"} {
+		for _, name := range []string{"data", "cache", "backups", "MediaFlow.Backups", "logs", "exports", "updates"} {
 			if parser.Within(filepath.Join(dir, name), root) {
 				return errors.New("下载目录与程序数据目录重叠")
 			}
@@ -151,10 +151,18 @@ type profilePart struct {
 
 var parts = []profilePart{
 	{"credentials", []string{"lan_key", "webhook_token", "qb_username", "qb_password", "tmdb_api_key", "proxy", "provider_proxies", "emby_api_key"}},
-	{"mappings", []string{"source_paths", "root_ids", "qb_mappings", "qb_remote_root", "emby_path_prefix"}},
-	{"rules", []string{"regex_replacements", "categories", "anime_downloads", "library_layout"}},
+	{"mappings", []string{"source_paths", "root_ids", "library_targets", "qb_mappings", "qb_remote_root", "emby_path_prefix"}},
+	{"rules", []string{"organize_rules", "regex_replacements", "categories", "anime_downloads", "library_layout"}},
 	{"aliases", []string{"aliases"}},
-	{"preferences", []string{"auto_archive", "auto_upgrade_bd", "auto_repair", "network_retries", "version_retention_days", "series_memory", "bangumi_aliases", "metadata_provider", "metadata_fallbacks"}},
+	{"preferences", []string{"resume_transfers", "reserve_gb", "allow_missing_art", "global_series", "title_provider", "art_provider", "plot_provider", "tray", "auto_archive", "auto_upgrade_bd", "auto_repair", "network_retries", "version_retention_days", "series_memory", "bangumi_aliases", "metadata_provider", "metadata_fallbacks"}},
+}
+
+func optionalField(k string) bool {
+	switch k {
+	case "lan_key", "auto_repair", "network_retries", "provider_proxies", "library_targets", "organize_rules", "resume_transfers", "reserve_gb", "allow_missing_art", "global_series", "title_provider", "art_provider", "plot_provider", "tray":
+		return true
+	}
+	return false
 }
 
 type partData struct {
@@ -241,7 +249,7 @@ func loadProfile(dir string, data []byte) (Config, error) {
 		}
 		for _, k := range part.fields {
 			v, ok := file.Values[k]
-			if !ok && (k == "lan_key" || k == "auto_repair" || k == "network_retries" || k == "provider_proxies") && base.Values[k] == nil {
+			if !ok && optionalField(k) && base.Values[k] == nil {
 				continue
 			}
 			if !ok || base.Values[k] != nil {

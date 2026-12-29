@@ -85,7 +85,7 @@ func (s *Scheduler) startLibrary(parent context.Context, req transfer.LibraryReq
 	if !req.Confirm || len(req.Version) != 64 && auto.root == nil {
 		return l.status, errors.New("请先核对操作范围")
 	}
-	if req.Action == transfer.Repair && s.Paused() {
+	if (req.Action == transfer.Rebind || req.Action == transfer.Repair) && s.Paused() {
 		return l.status, errors.New("队列已暂停，请恢复队列后再修复")
 	}
 	ctx, cancel := context.WithCancel(parent)
@@ -101,7 +101,7 @@ func (s *Scheduler) startLibrary(parent context.Context, req transfer.LibraryReq
 		status := &l.status
 		status.Running = false
 		status.Name = ""
-		label := map[string]string{transfer.Clear: "清除记录", transfer.UndoBatch: "批量回滚", transfer.Repair: "缺失修复"}[req.Action]
+		label := map[string]string{transfer.Rebind: "重新整理", transfer.Clear: "清除记录", transfer.UndoBatch: "批量回滚", transfer.Repair: "缺失修复"}[req.Action]
 		if status.Auto {
 			label = "自动" + label
 		}
@@ -127,7 +127,7 @@ func (s *Scheduler) runLibrary(ctx context.Context, req transfer.LibraryRequest,
 	var err error
 	total := len(req.IDs)
 	if auto.root == nil {
-		plan, err = s.engine.PlanLibrary(ctx, s.db, req)
+		plan, err = s.PlanLibrary(ctx, req)
 		if err != nil {
 			return err
 		}
@@ -150,6 +150,22 @@ func (s *Scheduler) runLibrary(ctx context.Context, req transfer.LibraryRequest,
 			}
 			s.refresh(dir)
 		}
+	}
+	if req.Action == transfer.Rebind {
+		for i, line := range plan.Items {
+			l.Lock()
+			l.status.Name = filepath.Base(line.Record.Source)
+			l.status.Message = "正在重新整理"
+			l.Unlock()
+			if s.Paused() {
+				return errors.New("队列暂停，已停止重新整理")
+			}
+			if _, err = s.engine.RebindItem(ctx, s.db, line, req, s.prepareRepair, true, s.refresh); err != nil {
+				return fmt.Errorf("任务 %d 重新整理中止: %w", line.Record.ID, err)
+			}
+			progress(i + 1)
+		}
+		return nil
 	}
 	if req.Action != transfer.Repair {
 		if err = s.engine.RemoveBatch(ctx, s.db, req, progress); err != nil {
@@ -253,7 +269,7 @@ func (s *Scheduler) repairOne(ctx context.Context, line transfer.LibraryItem, se
 		if err != nil {
 			return err
 		}
-		if !os.SameFile(auto.root, current) {
+		if !os.SameFile(auto.root, current) || !s.sameVolumes(auto.secondary) {
 			return errors.New("媒体库根目录已切换")
 		}
 	}
@@ -274,8 +290,22 @@ func (s *Scheduler) repairOne(ctx context.Context, line transfer.LibraryItem, se
 
 type lossSnapshot struct {
 	root       os.FileInfo
+	secondary  map[string]os.FileInfo
 	files      map[int64][]string
 	pauseCount uint64
+}
+
+func (s *Scheduler) sameVolumes(prior map[string]os.FileInfo) bool {
+	current, err := s.engine.SecondaryRoots()
+	if err != nil || len(current) != len(prior) {
+		return false
+	}
+	for key, info := range current {
+		if prior[key] == nil || !os.SameFile(info, prior[key]) {
+			return false
+		}
+	}
+	return true
 }
 
 // Require two consecutive, identical observations on the same accessible
@@ -285,6 +315,11 @@ func (s *Scheduler) autoRepair(ctx context.Context, last lossSnapshot) lossSnaps
 	paused, pauses := s.paused, s.pauseCount
 	s.mu.Unlock()
 	if !s.cfg.AutoRepair || paused || s.engine == nil || ctx.Err() != nil || s.LibraryStatus().Running {
+		return lossSnapshot{}
+	}
+	secondary, err := s.engine.SecondaryRoots()
+	if err != nil {
+		s.db.Notify("自动修复", "warning", "分类目录不可访问，已跳过本轮核验 "+err.Error())
 		return lossSnapshot{}
 	}
 	files, root, err := s.engine.MissingRecords(ctx, s.db)
@@ -300,8 +335,11 @@ func (s *Scheduler) autoRepair(ctx context.Context, last lossSnapshot) lossSnaps
 	if interrupted {
 		return lossSnapshot{}
 	}
-	next := lossSnapshot{root: root, files: files, pauseCount: pauses}
-	if last.root == nil || last.pauseCount != pauses || !os.SameFile(last.root, root) {
+	if !s.sameVolumes(secondary) {
+		return lossSnapshot{}
+	}
+	next := lossSnapshot{root: root, secondary: secondary, files: files, pauseCount: pauses}
+	if last.root == nil || last.pauseCount != pauses || !os.SameFile(last.root, root) || !s.sameVolumes(last.secondary) {
 		return next
 	}
 	var ids []int64

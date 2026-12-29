@@ -18,6 +18,10 @@ import (
 // Preview describes the initial publication. Season maintenance is a separate
 // operation and can move the publication after all episodes are verified.
 type Preview struct {
+	Root       string   `json:"root,omitempty"`
+	Evidence   []string `json:"evidence,omitempty"`
+	Confidence int      `json:"confidence,omitempty"`
+	PendingArt []string `json:"pending_art,omitempty"`
 	Provider   string   `json:"provider,omitempty"`
 	MetadataID int      `json:"metadata_id,omitempty"`
 	Title      string   `json:"title,omitempty"`
@@ -63,7 +67,9 @@ func (e *Engine) Preview(ctx context.Context, db *database.Store, src database.S
 		return Preview{}, errors.New("预演与源文件不符")
 	}
 	in.category = src.Category
-	return e.preview(ctx, db, in, src.Size)
+	out, err := e.preview(ctx, db, in, src.Size)
+	out.Evidence, out.Confidence, out.PendingArt = p.Evidence, p.Confidence, p.PendingArt
+	return out, err
 }
 
 func (e *Engine) preview(ctx context.Context, db *database.Store, in input, size int64) (Preview, error) {
@@ -73,6 +79,9 @@ func (e *Engine) preview(ctx context.Context, db *database.Store, in input, size
 	if m.Episode != nil {
 		r.Season, r.Episode = m.Episode.Season, m.Episode.Number
 		out.Season, out.Episode = r.Season, r.Episode
+	}
+	if err := e.setRule(&in); err != nil {
+		return out, err
 	}
 	if _, err := e.chooseLibrary(ctx, db, &in); err != nil {
 		return out, err
@@ -85,6 +94,7 @@ func (e *Engine) preview(ctx context.Context, db *database.Store, in input, size
 		return out, errors.New("源文件大小已变化，请重新扫描")
 	}
 	r.Target = b.video
+	out.Root = e.rootFor(b.video)
 	out.Target, out.Bytes, out.Subtitles = b.video, b.total, len(b.items)-1-len(in.files)
 	if pub, ok := e.animeEdition(r); ok {
 		out.Edition = fmt.Sprintf("%s:%d:%d:%d:%t", r.Provider, r.MetadataID, r.Season, r.Episode, pub.group == "BDrip")

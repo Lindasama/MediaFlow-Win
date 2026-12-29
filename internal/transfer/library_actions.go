@@ -21,19 +21,30 @@ const (
 	Repair    = "repair"
 	Clear     = "clear"
 	UndoBatch = "undo"
+	Rebind    = "rebind"
 )
 
 type LibraryRequest struct {
-	Action   string  `json:"action"`
-	IDs      []int64 `json:"ids,omitempty"`
-	Provider string  `json:"provider,omitempty"`
-	ID       int     `json:"id,omitempty"`
-	Season   *int    `json:"season,omitempty"`
-	Version  string  `json:"version,omitempty"`
-	Confirm  bool    `json:"confirm,omitempty"`
+	NextProvider string  `json:"next_provider,omitempty"`
+	NextID       int     `json:"next_id,omitempty"`
+	NextSeason   int     `json:"next_season,omitempty"`
+	Offset       int     `json:"offset,omitempty"`
+	Action       string  `json:"action"`
+	IDs          []int64 `json:"ids,omitempty"`
+	Provider     string  `json:"provider,omitempty"`
+	ID           int     `json:"id,omitempty"`
+	Season       *int    `json:"season,omitempty"`
+	Version      string  `json:"version,omitempty"`
+	Confirm      bool    `json:"confirm,omitempty"`
 }
 
 func (req LibraryRequest) Validate() error {
+	if req.Action == Rebind {
+		if req.Season == nil || !config.ValidProvider(req.NextProvider) || req.NextID < 1 || req.NextID > 2147483647 || req.NextSeason < 0 || req.NextSeason > 999 || req.Offset < -9999 || req.Offset > 9999 {
+			return errors.New("请指定有效的来源、条目、季号和集号偏移")
+		}
+		req.Action = UndoBatch
+	}
 	if req.Action != Repair && req.Action != Clear && req.Action != UndoBatch {
 		return errors.New("未知媒体库操作")
 	}
@@ -57,6 +68,7 @@ func (req LibraryRequest) Validate() error {
 }
 
 type LibraryItem struct {
+	NextTarget   string          `json:"next_target,omitempty"`
 	Record       database.Record `json:"record"`
 	Paths        []string        `json:"paths"`
 	MissingVideo bool            `json:"missing_video"`
@@ -96,6 +108,7 @@ func (e *Engine) RootInfo() (info os.FileInfo, err error) {
 }
 
 func (e *Engine) missing(path string, protected os.FileInfo) (bool, error) {
+	e = e.scoped(path)
 	if !parser.Within(e.root, path) || strings.EqualFold(path, e.root) {
 		return false, database.ErrOwnership
 	}
@@ -158,7 +171,7 @@ func (e *Engine) actionRecords(ctx context.Context, db *database.Store, req Libr
 	}
 	var out []publication
 	for _, r := range rows {
-		if req.Action == UndoBatch && !parser.Within(e.root, r.Target) {
+		if req.Action == UndoBatch && !parser.Within(e.rootFor(r.Target), r.Target) {
 			continue
 		}
 		lib, err := e.library(r)
@@ -187,10 +200,7 @@ func (e *Engine) PlanLibrary(ctx context.Context, db *database.Store, req Librar
 	if err != nil {
 		return plan, err
 	}
-	root, err := e.RootInfo()
-	if err != nil {
-		return plan, err
-	}
+	roots := map[string]os.FileInfo{}
 	chosen := map[int64]bool{}
 	seen := map[string]bool{}
 	for _, p := range pubs {
@@ -208,6 +218,15 @@ func (e *Engine) PlanLibrary(ctx context.Context, db *database.Store, req Librar
 		}
 		if len(files) == 0 || files[0].Path != r.Target || files[0].Size != r.Size || !slices.Equal(files[0].Owners, []int64{r.ID}) {
 			return plan, database.ErrOwnership
+		}
+		name := e.rootFor(r.Target)
+		root := roots[name]
+		if root == nil {
+			root, err = e.scoped(r.Target).RootInfo()
+			if err != nil {
+				return plan, err
+			}
+			roots[name] = root
 		}
 		line := LibraryItem{Record: r, Paths: []string{}, root: root}
 		for i, f := range files {
@@ -336,12 +355,14 @@ func (e *Engine) RemoveBatch(ctx context.Context, db *database.Store, req Librar
 			progress(i + 1)
 		}
 	}
-	current, err := e.RootInfo()
-	if err != nil {
-		return err
-	}
-	if !os.SameFile(plan.Items[0].root, current) {
-		return errors.New("媒体库根目录已变化，停止操作")
+	for _, line := range plan.Items {
+		current, err := e.scoped(line.Record.Target).RootInfo()
+		if err != nil {
+			return err
+		}
+		if !os.SameFile(line.root, current) {
+			return errors.New("媒体库根目录已变化，停止操作")
+		}
 	}
 	for _, line := range plan.Items {
 		if line.MissingVideo {

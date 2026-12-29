@@ -18,6 +18,7 @@ const sessionLifetime = 12 * time.Hour
 type loginState struct {
 	mu       sync.Mutex
 	sessions map[string]time.Time
+	peers    map[string]string
 	attempts map[string]attempt
 	checking int
 }
@@ -74,11 +75,15 @@ func (s *loginState) finish(ip, token string) {
 	if s.sessions == nil {
 		s.sessions = make(map[string]time.Time)
 	}
+	if s.peers == nil {
+		s.peers = map[string]string{}
+	}
 	var first string
 	earliest := now.Add(sessionLifetime)
 	for key, expires := range s.sessions {
 		if !now.Before(expires) {
 			delete(s.sessions, key)
+			delete(s.peers, key)
 			continue
 		}
 		if first == "" || expires.Before(earliest) {
@@ -87,8 +92,10 @@ func (s *loginState) finish(ip, token string) {
 	}
 	if len(s.sessions) >= 64 {
 		delete(s.sessions, first)
+		delete(s.peers, first)
 	}
 	s.sessions[token] = now.Add(sessionLifetime)
+	s.peers[token] = ip
 }
 
 func (a *App) login(w http.ResponseWriter, r *http.Request) {
@@ -137,6 +144,7 @@ func (a *App) logout(w http.ResponseWriter, r *http.Request) {
 	if c, err := r.Cookie(sessionCookie); err == nil {
 		a.auth.mu.Lock()
 		delete(a.auth.sessions, c.Value)
+		delete(a.auth.peers, c.Value)
 		a.auth.mu.Unlock()
 	}
 	http.SetCookie(w, &http.Cookie{Name: sessionCookie, Path: "/", MaxAge: -1, HttpOnly: true, SameSite: http.SameSiteStrictMode, Secure: r.TLS != nil})

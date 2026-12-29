@@ -5,6 +5,23 @@ import (
 	"errors"
 )
 
+// Tracking uses the latest row for each download, without sending local paths to the browser.
+func (s *Store) Tracking(ctx context.Context) (list []Record, err error) {
+	rows, err := s.db.QueryContext(ctx, recordSQL+"ORDER BY id DESC")
+	if err != nil {
+		return nil, err
+	}
+	defer func() { err = errors.Join(err, rows.Close()) }()
+	for rows.Next() {
+		r, e := readRecord(rows)
+		if e != nil {
+			return nil, e
+		}
+		list = append(list, r)
+	}
+	return list, rows.Err()
+}
+
 // History deliberately omits filenames, paths, error messages and credentials.
 type HistoryRow struct {
 	ID         int64  `json:"id"`

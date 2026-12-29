@@ -1,4 +1,25 @@
 *{box-sizing:border-box}
+.mfTools{display:grid;gap:16px;padding:20px;min-width:0;margin-bottom:16px;overflow-wrap:anywhere}
+.mfTools .sub{margin:0;font-size:13px;line-height:1.7}
+.mfLine{display:flex;align-items:center;flex-wrap:wrap;gap:10px;min-width:0}
+.mfLine>:first-child:not(button){flex:1 1 150px}
+.mfTools .sub.accepted{color:var(--mint)}
+.seasonTools+.mfTools{margin-top:16px}
+.seasonNotes>.link{justify-self:start}
+.mfLine input:not([type="checkbox"]){width:min(100%,245px)}
+.mfLine input[type="checkbox"]{width:16px;height:16px;vertical-align:middle;margin:0 6px 0 0}
+.mfLine label:has(input[type="checkbox"]){display:flex;align-items:center;gap:3px}
+.mfTools input[hidden]{display:none}
+.mfColumns,.mfCalendar,.mfRebind{display:grid;gap:12px;grid-template-columns:repeat(auto-fit,minmax(min(100%,145px),1fr));align-items:end}
+.mfRule{display:grid;gap:16px;padding:16px;border:1px solid #323d4a;border-radius:12px;background:#131921;min-width:0}
+.mfRebind label{display:grid;gap:6px;min-width:0}
+.mfRebind :is(input,select),.mfTools :is(input,select){max-width:100%;min-width:0}
+.mfCalendar button{display:grid;gap:5px;min-width:0;height:auto;text-align:left;justify-content:stretch;padding:12px;font-size:13px}
+.mfCalendar button strong{color:#80c3fa}
+.mfCalendar span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.mfList{max-height:310px;overflow:auto;font-size:13px}
+.mfList .mfLine{border-top:1px solid #2b3642;padding:10px 0}
+@media(max-width:550px){.mfTools{padding:14px}.mfRule{padding:10px}.mfRule .mfLine input:not([type="checkbox"]){width:100%}}
 .vaultGrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,350px),1fr));gap:16px}
 .vault{min-width:0;overflow-wrap:anywhere;line-height:1.6;margin-bottom:16px}
 .vault .sub,.vault p,.vault details{margin:9px 0;font-size:13px}

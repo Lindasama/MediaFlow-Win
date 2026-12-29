@@ -17,6 +17,11 @@ import (
 )
 
 type Engine struct {
+	replacements     map[string]string
+	targets          map[string]string
+	rules            []config.Rule
+	resume           bool
+	reserve          uint64
 	archive, upgrade bool
 	retention        int
 	root             string
@@ -29,11 +34,20 @@ func New(cfg config.Config) (*Engine, error) {
 	if err != nil {
 		return nil, err
 	}
-	e := &Engine{root: root, layout: cfg.Layout, archive: cfg.AutoArchive, upgrade: cfg.AutoUpgradeBD, retention: cfg.RetentionDays}
+	targets, err := cfg.TargetRoots()
+	if err != nil {
+		return nil, err
+	}
+	e := &Engine{replacements: cfg.Replacements, targets: targets, rules: cfg.Rules, resume: cfg.Resume, reserve: uint64(cfg.ReserveGB) << 30, root: root, layout: cfg.Layout, archive: cfg.AutoArchive, upgrade: cfg.AutoUpgradeBD, retention: cfg.RetentionDays}
 	for _, s := range cfg.SourcePaths {
 		p, err := parser.Absolute(s)
 		if err != nil {
 			return nil, err
+		}
+		for _, target := range targets {
+			if config.SourceConflict(target, p) {
+				return nil, errors.New("分类与下载源目录不能重叠")
+			}
 		}
 		if config.SourceConflict(root, p) {
 			return nil, errors.New("媒体库与下载源目录不能重叠")
@@ -46,6 +60,8 @@ func New(cfg config.Config) (*Engine, error) {
 func overlap(a, b string) bool { return parser.Within(a, b) || parser.Within(b, a) }
 
 type input struct {
+	pendingArt                []string
+	rule                      config.Rule
 	keepSerial                bool
 	source, stage, resolution string
 	category                  string
@@ -54,12 +70,17 @@ type input struct {
 }
 
 type bundle struct {
+	pendingArt     []string
+	reserve        uint64
 	library, video string
 	items          []*item // video first, published last
 	total          int64
 }
 
 type item struct {
+	resume         bool
+	partial        checkpoint
+	offset         int64
 	modified       int64
 	source, target string // validated, native paths
 	info           os.FileInfo
@@ -77,6 +98,12 @@ func (e *Engine) names(in input, longest string) (library, video, episodeNFO str
 	}
 	pending := m.Episode != nil && m.Episode.Season > 0 && (e.archive || m.Broadcast.Airing || in.keepSerial)
 	collection := config.InitialFolder(e.layout, in.source, in.category, m.MediaType, animated, pending)
+	if filepath.Dir(collection) == "Anime" {
+		switch in.rule.Action {
+		case "BDrip", "Serial", "WEBrip":
+			collection = filepath.Join("Anime", in.rule.Action)
+		}
+	}
 	if m.ID <= 0 || m.Year <= 0 || m.Year > 9999 || strings.TrimSpace(m.Title) == "" {
 		return "", "", "", errors.New("incomplete TMDB identity")
 	}
@@ -136,7 +163,7 @@ func (e *Engine) plan(ctx context.Context, in input) (*bundle, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	root, err := parser.Absolute(e.root)
+	root, err := parser.Absolute(e.route(in))
 	if err != nil {
 		return nil, err
 	}
@@ -175,10 +202,11 @@ func (e *Engine) plan(ctx context.Context, in input) (*bundle, error) {
 	if err != nil {
 		return nil, err
 	}
-	b := &bundle{library: filepath.Join(root, library), video: filepath.Join(root, video)}
+	b := &bundle{pendingArt: in.pendingArt, reserve: e.reserve, library: filepath.Join(root, library), video: filepath.Join(root, video)}
 	if err = b.add(source, b.video); err != nil {
 		return nil, err
 	}
+	b.items[0].resume = e.resume
 	expected := map[string]string{"poster.jpg": b.library, "fanart.jpg": b.library}
 	if in.meta.Provider == "bangumi" || in.meta.Provider == "anilist" {
 		if in.meta.PosterURL == "" {
@@ -186,6 +214,11 @@ func (e *Engine) plan(ctx context.Context, in input) (*bundle, error) {
 		}
 		if in.meta.FanartURL == "" {
 			delete(expected, "fanart.jpg")
+		}
+	}
+	for _, name := range in.pendingArt {
+		if name == "poster.jpg" || name == "fanart.jpg" {
+			delete(expected, name)
 		}
 	}
 	if episodeNFO == "" {

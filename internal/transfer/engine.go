@@ -18,7 +18,7 @@ func prepared(p *tmdb.Prepared) (input, error) {
 	if p == nil || p.Source() == "" || p.Directory() == "" {
 		return input{}, errors.New("missing or released scrape result")
 	}
-	return input{source: p.Source(), category: p.SourceCategory, stage: p.Directory(), resolution: p.Parsed.Resolution, meta: p.Metadata, files: p.Files()}, nil
+	return input{pendingArt: p.PendingArt, source: p.Source(), category: p.SourceCategory, stage: p.Directory(), resolution: p.Parsed.Resolution, meta: p.Metadata, files: p.Files()}, nil
 }
 
 // Transfer runs a cancellable transfer without database state changes.
@@ -83,6 +83,9 @@ func (e *Engine) chooseLibrary(ctx context.Context, db *database.Store, in *inpu
 
 func (e *Engine) publishRecord(ctx context.Context, db *database.Store, id int64, in input, report func(Progress), delay time.Duration) (Result, error) {
 	m := in.meta
+	if err := e.setRule(&in); err != nil {
+		return Result{}, err
+	}
 	library, err := e.chooseLibrary(ctx, db, &in)
 	if err != nil {
 		return Result{}, err
@@ -157,7 +160,7 @@ func (e *Engine) checkEdition(ctx context.Context, db *database.Store, current p
 		return err
 	}
 	for _, old := range rows {
-		if old.Episode != r.Episode || strings.EqualFold(old.Target, r.Target) {
+		if old.ID == r.ID || old.Episode != r.Episode || strings.EqualFold(old.Target, r.Target) {
 			continue
 		}
 		prior, ok := e.publication(old)
@@ -171,6 +174,9 @@ func (e *Engine) checkEdition(ctx context.Context, db *database.Store, current p
 // Each locked task waits on its own timer. No transfer buffer, NAS handle,
 // directory lock or SQLite transaction is held while the task is delayed.
 func (e *Engine) run(ctx context.Context, in input, size int64, report func(Progress), c *claim, delay time.Duration) (Result, error) {
+	if err := e.setRule(&in); err != nil {
+		return Result{}, err
+	}
 	for {
 		b, err := e.plan(ctx, in)
 		if err != nil {

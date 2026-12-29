@@ -119,6 +119,9 @@ func (t *fileTxn) reverse(s database.FileStep, restarting bool) error {
 		if id != s.FileID || restarting && id == "" {
 			return fmt.Errorf("临时文件归属不明确，已保留 %s", s.To)
 		}
+		if s.Resume && s.FileID != "" {
+			return nil
+		}
 		return removeOwned(to)
 	}
 	from, err := parser.Native(s.From)
@@ -213,6 +216,21 @@ func (t *fileTxn) finish() error {
 // and source directory before applying even the first recovery action.
 func (e *Engine) validateLog(op database.FileJournal) error {
 	invalid := errors.New("文件操作日志与当前媒体库不符，已保留现场")
+	if op.Kind == database.RebindFiles {
+		if op.Replacement == nil || op.Replacement.ID != op.Record.ID || op.Replacement.Source != op.Record.Source || len(op.Libraries) != 2 {
+			return invalid
+		}
+		old := database.FileJournal{Kind: database.RemoveFiles, Record: op.Record, Libraries: op.Libraries[:1]}
+		next := database.FileJournal{Kind: database.PublishFiles, Record: *op.Replacement, Libraries: op.Libraries[1:]}
+		for _, step := range op.Steps {
+			if step.From != "" && step.To == step.From+".undo" {
+				old.Steps = append(old.Steps, step)
+			} else {
+				next.Steps = append(next.Steps, step)
+			}
+		}
+		return errors.Join(e.validateLog(old), e.validateLog(next))
+	}
 	if op.Kind == database.BatchRemove {
 		// Each undo step must be justified by a specific member, even for a
 		// work spanning several seasons and more than one edition directory.
@@ -270,7 +288,7 @@ func (e *Engine) validateLog(op database.FileJournal) error {
 	switch op.Kind {
 	case database.ArchiveFiles:
 		dest = e.webLibrary(publication{lib: lib})
-		if len(op.Libraries) != 2 || !strings.EqualFold(dest, op.Libraries[1]) || !strings.EqualFold(filepath.Dir(lib), filepath.Join(e.root, "Anime", "Serial")) {
+		if len(op.Libraries) != 2 || !strings.EqualFold(dest, op.Libraries[1]) || !strings.EqualFold(filepath.Dir(lib), filepath.Join(e.rootFor(lib), "Anime", "Serial")) {
 			return invalid
 		}
 	case database.PublishFiles, database.RepairFiles, database.RemoveFiles, database.StashFiles, database.RestoreFiles, database.PurgeFiles:

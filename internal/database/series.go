@@ -162,6 +162,9 @@ func (s *Store) rememberSeries(ctx context.Context, tx *sql.Tx, m Series) error 
 		}
 		if ok && (prior.Aliases != "" || prior.IDs != (ProviderIDs{})) {
 			// Update the canonical entry, keeping its directory and alias index.
+			if prior.Provider == m.Provider && prior.MetadataID != m.MetadataID {
+				prior.IDs = ProviderIDs{}
+			}
 			prior.Provider, prior.MetadataID, prior.Title = m.Provider, m.MetadataID, m.Title
 			prior.updateID()
 			prior.Season, prior.Offset, prior.Confirmed = m.Season, m.Offset, true

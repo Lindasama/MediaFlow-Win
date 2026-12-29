@@ -9,6 +9,8 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"sort"
+	"strings"
 	"time"
 
 	"mediaflow/internal/cache"
@@ -104,7 +106,7 @@ func (a *App) autoBackup(ctx context.Context) error {
 	} else if !errors.Is(err, sql.ErrNoRows) {
 		return err
 	}
-	info, err := a.createBackup(ctx)
+	info, err := a.writeBackup(ctx, true)
 	if err != nil {
 		return err
 	}
@@ -112,6 +114,64 @@ func (a *App) autoBackup(ctx context.Context) error {
 		return err
 	}
 	a.db.Notify("备份", "info", "定时备份完成 "+info.ID)
+	return a.pruneAutomatic(ctx, info)
+}
+
+// Only scheduled snapshots with our explicit prefix participate. Always keep the new one.
+func (a *App) pruneAutomatic(ctx context.Context, current backupInfo) error {
+	if a.cfg.BackupDays == 0 && a.cfg.BackupKeep == 0 {
+		return nil
+	}
+	folder, err := backupFolder(a.dir, a.cfg, false)
+	if err != nil {
+		return err
+	}
+	entries, err := os.ReadDir(folder)
+	if err != nil {
+		return err
+	}
+	var list []backupInfo
+	for _, ent := range entries {
+		name := ent.Name()
+		if !strings.HasPrefix(name, "auto-") || !backupName.MatchString(name) || name == current.ID || !ent.Type().IsRegular() {
+			continue
+		}
+		fi, e := ent.Info()
+		if e != nil {
+			return e
+		}
+		if fi.Mode().IsRegular() && fi.ModTime().Before(current.At) {
+			list = append(list, backupInfo{name, fi.ModTime(), fi.Size()})
+		}
+	}
+	sort.Slice(list, func(i, j int) bool { return list[i].At.After(list[j].At) })
+	removed := 0
+	for i, b := range list {
+		if err = ctx.Err(); err != nil {
+			return err
+		}
+		if (a.cfg.BackupKeep == 0 || i+1 < a.cfg.BackupKeep) && (a.cfg.BackupDays == 0 || !b.At.Before(current.At.AddDate(0, 0, -a.cfg.BackupDays))) {
+			continue
+		}
+		p, e := parser.AppFile(filepath.Join(folder, b.ID))
+		if e != nil {
+			return e
+		}
+		fi, e := os.Lstat(p)
+		if e != nil {
+			return e
+		}
+		if !fi.Mode().IsRegular() || fi.Size() != b.Size || !fi.ModTime().Equal(b.At) {
+			return errors.New("备份清理时文件已变化")
+		}
+		if e = os.Remove(p); e != nil {
+			return e
+		}
+		removed++
+	}
+	if removed > 0 {
+		a.db.Notify("备份", "info", fmt.Sprintf("已按保留策略清理 %d 份定时备份", removed))
+	}
 	return nil
 }
 

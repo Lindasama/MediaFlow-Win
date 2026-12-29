@@ -16,6 +16,8 @@ const bufferSize = 16 << 20
 // Progress counts actual bytes across the video, metadata and subtitle files.
 // Percent reaches 100 only once the video has its final name.
 type Progress struct {
+	Phase              string
+	Resumed            int64
 	Status             database.Status
 	Target             string
 	Bytes, Total       int64
@@ -94,19 +96,17 @@ func (i *item) copyPart(ctx context.Context, buf []byte, m *meter, txn *fileTxn)
 	if !i.unchanged(info) {
 		return fmt.Errorf("input changed before transfer: %s", i.source)
 	}
-	dst, err := os.OpenFile(i.target+".part", os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
+	dst, err := i.openPart(ctx, src, txn, m)
 	if err != nil {
 		return err
 	}
-	if err = txn.stage(ctx, dst); err != nil {
-		return errors.Join(err, dst.Close(), removeOwned(i.target+".part"))
-	}
+
 	defer func() { err = errors.Join(err, dst.Close()) }()
-	n, err := io.CopyBuffer(countedWriter{ctx, dst, m}, io.LimitReader(src, i.info.Size()), buf)
+	n, err := io.CopyBuffer(countedWriter{ctx, dst, m}, io.LimitReader(src, i.info.Size()-i.offset), buf)
 	if err != nil {
 		return err
 	}
-	if n != i.info.Size() {
+	if n+i.offset != i.info.Size() {
 		return fmt.Errorf("%s: %w", i.source, io.ErrUnexpectedEOF)
 	}
 	return dst.Sync()

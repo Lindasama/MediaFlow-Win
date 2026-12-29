@@ -28,7 +28,7 @@ test('console aligns actions, checkboxes and form controls across breakpoints', 
     {path:'D:\\Anime\\E03.mkv', size:1234, kind:'undone', reason:'已回滚', restore_id:'2'}
   ];
   const data = {
-    '/api/dashboard':{stats:{review:120}, unread:35, destination:'D:\\Media', progress:{}},
+    '/api/dashboard':{stats:{review:120},tray_status:{state:'ready'}, unread:35, destination:'D:\\Media', progress:{}},
     '/api/exclusions':{items},
     '/api/health':{report:{items:[
       {kind:'文件缺失',path:file,record_id:1,video:true},
@@ -42,6 +42,8 @@ test('console aligns actions, checkboxes and form controls across breakpoints', 
       status:'MANUAL_REVIEW', updated_at:'2026-01-01T00:00:00Z'}], total:1},
     '/api/settings':{source_paths:['D:\\Anime'], qb_mode:'webui_auto', qb_mappings:[{remote:'/tv',local:'D:\\Anime'}],
       proxy:'http://localhost:7890',tmdb_api_key:'fixture',provider_proxies:{bangumi:'direct',anilist:'socks5://localhost:1080'}},
+    '/api/admin/status':{desktop:true,mode:'Windows 桌面',version:'1.7.0',sessions:[]},
+    '/api/rules/test':{rule:{action:'review',name:'示例命中'}},
     '/api/lan':{local:true,enabled:true,data_allowed:true,client_ip:'127.0.0.1'},
     '/api/data/status':{revision:'abcd1234',counts:{},migration:{counts:{}},cache:{bytes:0,limit:256}},
     '/api/backups':{items:[{id:'example.mfb',size:2048}]}
@@ -146,6 +148,20 @@ test('console aligns actions, checkboxes and form controls across breakpoints', 
     ['.mapRow input','.mapRow button','height'],
     ['.mapRow input','.mapRow button',width>=768?'top':'left']
   ]);
+  await page.getByRole('button',{name:'分类与规则',exact:true}).click();
+  await page.getByRole('button',{name:/添加规则/}).click();
+  await page.getByLabel('文件名正则',{exact:true}).fill('OVA');
+  await page.getByLabel('示例文件名').fill('OVA.mkv');
+  await page.getByRole('button',{name:/试算，不入队/}).click();
+  await page.getByText('示例命中 · 人工确认').waitFor();
+  for(const width of widths)await check(width,[]);
+  await page.getByRole('button',{name:'部署维护',exact:true}).click();
+  await page.getByRole('button',{name:'导出脱敏诊断'}).waitFor();
+  await page.getByText('托盘状态 · 已注册').waitFor();
+  assert.equal(await page.getByText(/青绿色双箭头图标/).count(),1);
+  await page.getByLabel(/Windows 托盘图标/).selectOption('true');
+  assert.equal(await page.getByText('已更改开关，请保存设置。').count(),0);
+  for(const width of widths)await check(width,[]);
   await page.getByRole('button',{name:'刮削网络',exact:true}).click();
   await page.waitForSelector('.networkControls');
   assert.equal(await page.locator('.networkRow').count(),3);

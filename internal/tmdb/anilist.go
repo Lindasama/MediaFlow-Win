@@ -12,7 +12,7 @@ import (
 const aniQuery = `query MediaFlow($search:String,$id:Int){
  Page(page:1,perPage:25){ media(type:ANIME,search:$search,id:$id){
  id format title{native romaji english} synonyms startDate{year month day}
- episodes status endDate{year month day} genres description(asHtml:false) coverImage{extraLarge large medium} bannerImage
+ episodes status nextAiringEpisode{episode airingAt} endDate{year month day} genres description(asHtml:false) coverImage{extraLarge large medium} bannerImage
  } }
 }`
 
@@ -30,7 +30,11 @@ func (c *Client) aniItems(ctx context.Context, kind, query string, id int) ([]an
 		Data struct {
 			Page struct {
 				Media []struct {
-					ID, Episodes                     int
+					ID, Episodes      int
+					NextAiringEpisode struct {
+						Episode  int
+						AiringAt int64
+					}
 					Format, Description, BannerImage string
 					Title                            struct{ Native, Romaji, English string }
 					Synonyms, Genres                 []string
@@ -56,6 +60,11 @@ func (c *Client) aniItems(ctx context.Context, kind, query string, id int) ([]an
 		date := fmt.Sprintf("%04d-%02d-%02d", d.Year, d.Month, d.Day)
 		end := s.EndDate
 		m.Broadcast = Broadcast{Count: s.Episodes, Airing: s.Status == "RELEASING" || s.Status == "NOT_YET_RELEASED", Ended: s.Status == "FINISHED"}
+		if next := s.NextAiringEpisode; next.Episode > 0 && next.Episode <= 9999 && next.AiringAt > time.Now().Unix() {
+			m.Broadcast.Next = next.Episode
+			m.Broadcast.NextDate = time.Unix(next.AiringAt, 0).Format(time.DateOnly)
+			m.Broadcast.Aired = next.Episode - 1
+		}
 		if end.Year > 0 && fmt.Sprintf("%04d-%02d-%02d", end.Year, end.Month, end.Day) > today() {
 			m.Broadcast.Ended = false
 		}

@@ -72,7 +72,7 @@ func (a *App) libraryPlan(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 110*time.Second)
 	defer cancel()
-	plan, err := a.engine.PlanLibrary(ctx, a.db, req)
+	plan, err := a.queue.PlanLibrary(ctx, req)
 	if err != nil {
 		fail(w, 409, err)
 		return

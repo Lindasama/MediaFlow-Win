@@ -132,12 +132,21 @@ func (e *Engine) RepairItem(ctx context.Context, db *database.Store, line Librar
 	if len(b.items) == 0 {
 		return errors.New("没有待补文件")
 	}
-	root, err := e.RootInfo()
+	root, err := e.scoped(r.Target).RootInfo()
 	if err != nil {
 		return err
 	}
 	if !os.SameFile(line.root, root) {
 		return errors.New("媒体库根目录已变化，停止修复")
+	}
+	if e.reserve > 0 {
+		free, err := e.scoped(r.Target).AvailableSpace()
+		if err != nil {
+			return err
+		}
+		if free < e.reserve+uint64(b.total) {
+			return ErrSpace
+		}
 	}
 	if err = ensureDirectory(filepath.Dir(r.Target), guard); err != nil {
 		return err
@@ -177,6 +186,19 @@ func (e *Engine) RepairItem(ctx context.Context, db *database.Store, line Librar
 	return nil
 }
 
+// SecondaryRoots identifies the actual media volumes observed by automatic repair.
+func (e *Engine) SecondaryRoots() (map[string]os.FileInfo, error) {
+	result := map[string]os.FileInfo{}
+	for _, root := range e.roots()[1:] {
+		info, err := e.scoped(root).RootInfo()
+		if err != nil {
+			return nil, err
+		}
+		result[root] = info
+	}
+	return result, nil
+}
+
 // Inspect only registered active paths, never temporary or held versions.
 func (e *Engine) MissingRecords(ctx context.Context, db *database.Store) (map[int64][]string, os.FileInfo, error) {
 	root, err := e.RootInfo()
@@ -193,7 +215,7 @@ func (e *Engine) MissingRecords(ctx context.Context, db *database.Store) (map[in
 		if err := ctx.Err(); err != nil {
 			return nil, nil, err
 		}
-		if !parser.Within(e.root, f.Path) || len(f.Owners) == 0 || seen[f.Path] {
+		if !parser.Within(e.rootFor(f.Path), f.Path) || len(f.Owners) == 0 || seen[f.Path] {
 			continue
 		}
 		seen[f.Path] = true

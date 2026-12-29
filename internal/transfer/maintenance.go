@@ -35,7 +35,7 @@ func (e *Engine) animeEdition(r database.Record) (publication, bool) {
 		return publication{}, false
 	}
 	for _, group := range []string{"Serial", "WEBrip", "BDrip"} {
-		if strings.EqualFold(filepath.Dir(lib), filepath.Join(e.root, "Anime", group)) {
+		if strings.EqualFold(filepath.Dir(lib), filepath.Join(e.rootFor(lib), "Anime", group)) {
 			return publication{r: r, lib: lib, group: group}, true
 		}
 	}
@@ -191,16 +191,21 @@ func (e *Engine) lockLibraries(ctx context.Context, items []publication) (func()
 			unlock[i]()
 		}
 	}
+	locked := map[string]bool{}
 	for _, record := range []bool{true, false} {
 		for _, name := range paths {
 			path := names[name]
 			if record {
-				rel, err := filepath.Rel(e.root, path)
+				rel, err := filepath.Rel(e.rootFor(path), path)
 				if err != nil {
 					release()
 					return nil, err
 				}
 				path = "record:" + rel
+				if locked[strings.ToLower(path)] {
+					continue
+				}
+				locked[strings.ToLower(path)] = true
 			}
 			free, err := acquire(ctx, path)
 			if err != nil {

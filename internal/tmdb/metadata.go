@@ -10,6 +10,7 @@ import (
 	"time"
 	"unicode"
 
+	"mediaflow/internal/database"
 	"mediaflow/internal/parser"
 )
 
@@ -39,6 +40,7 @@ type Episode struct {
 }
 
 type Metadata struct {
+	posterFrom, fanartFrom                   string
 	Provider                                 string
 	MediaType                                string
 	ID, Year                                 int
@@ -164,6 +166,7 @@ func (c *Client) match(ctx context.Context, f parser.Filename, assist bool) (int
 			if matches[0].Warning != "" {
 				return 0, fmt.Errorf("%w: %s", ErrManualReview, matches[0].Warning)
 			}
+			note(ctx, 0, "Bangumi 别名唯一命中 TMDB")
 			return matches[0].ID, nil
 		}
 		if len(matches) > 1 {
@@ -173,11 +176,14 @@ func (c *Client) match(ctx context.Context, f parser.Filename, assist bool) (int
 	if best < minimumConfidence || best-second < 0.05 {
 		return 0, fmt.Errorf("%w: no unique match for %q (%.2f)", ErrManualReview, f.Title, best)
 	}
+	note(ctx, int(best*100+0.5), "TMDB 标题匹配且候选唯一")
 	return id, nil
 }
 
 // Binding bypasses automatic title guessing after manual confirmation.
 type Binding struct {
+	links               database.ProviderIDs
+	memory, global      bool
 	Retry               bool
 	Provider            string
 	MediaType           string
@@ -207,6 +213,9 @@ func (c *Client) lookup(ctx context.Context, provider string, f parser.Filename,
 			return c.resolveAnime(ctx, provider, f, 0)
 		}
 		id = f.TMDBHint
+		if id > 0 {
+			note(ctx, 0, "ani-rss 目录编号与季号一致")
+		}
 		if id == 0 {
 			id, err = c.match(ctx, f, c.bangumiAliases)
 			if err != nil {
@@ -268,11 +277,15 @@ func (c *Client) lookup(ctx context.Context, provider string, f parser.Filename,
 			return f, meta, fmt.Errorf("%w: S%02dE%02d not found", ErrManualReview, f.Season, f.Episode)
 		}
 	}
-	if !imagePath.MatchString(d.Poster) || !imagePath.MatchString(d.Backdrop) {
+	if !c.allowMissingArt && (!imagePath.MatchString(d.Poster) || !imagePath.MatchString(d.Backdrop)) {
 		return f, meta, errors.New("TMDB details lack a valid poster or backdrop")
 	}
-	meta.PosterURL = c.images + "/w500" + d.Poster
-	meta.FanartURL = c.images + "/w1280" + d.Backdrop
+	if imagePath.MatchString(d.Poster) {
+		meta.PosterURL = c.images + "/w500" + d.Poster
+	}
+	if imagePath.MatchString(d.Backdrop) {
+		meta.FanartURL = c.images + "/w1280" + d.Backdrop
+	}
 	return f, meta, nil
 }
 

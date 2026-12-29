@@ -16,10 +16,12 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"mediaflow/internal/config"
 	"mediaflow/internal/database"
+	"mediaflow/internal/deploy"
 	"mediaflow/internal/parser"
 	"mediaflow/internal/qbittorrent"
 	"mediaflow/internal/scheduler"
@@ -29,6 +31,7 @@ import (
 )
 
 type App struct {
+	trayState   atomic.Pointer[trayStatus]
 	diagnosing  sync.Map
 	relocation  *database.Relocation
 	mirrored    int64
@@ -38,6 +41,7 @@ type App struct {
 	inspectFile func(context.Context, database.Source) (transfer.Preview, error)
 	auth        loginState
 	dataNets    []netip.Prefix
+	Upgrade     *deploy.Package
 	Shutdown    bool
 	cfg         config.Config
 	dir         string
@@ -76,6 +80,9 @@ func New(dir string, c config.Config, db *database.Store, q *scheduler.Scheduler
 		}
 	}
 	m := a.mux
+	for _, route := range []string{"GET /api/admin/status", "GET /api/admin/diagnostics", "POST /api/admin/revoke", "POST /api/admin/startup", "GET /api/admin/update", "POST /api/admin/install"} {
+		m.HandleFunc(route, a.admin)
+	}
 	for _, route := range []string{"GET /api/data/status", "GET /api/data/export", "POST /api/data/check", "POST /api/data/cache", "POST /api/data/import", "POST /api/data/share", "POST /api/data/relocate"} {
 		m.HandleFunc(route, a.manageData)
 	}
@@ -113,6 +120,8 @@ func New(dir string, c config.Config, db *database.Store, q *scheduler.Scheduler
 	m.HandleFunc("POST /api/review/recognize", a.recognize)
 	m.HandleFunc("GET /api/settings", a.settings)
 	m.HandleFunc("GET /api/lan", a.lanInfo)
+	m.HandleFunc("GET /api/tracking/downloads", a.downloads)
+	m.HandleFunc("POST /api/rules/test", a.testRules)
 	m.HandleFunc("PUT /api/settings", a.save)
 	m.HandleFunc("GET /api/qb/command", a.command)
 	m.HandleFunc("POST /api/qb/map", a.testMapping)
@@ -202,7 +211,12 @@ func (a *App) dashboard(w http.ResponseWriter, r *http.Request) {
 		fail(w, 500, err)
 		return
 	}
-	respond(w, 200, object{"auto_repair": a.cfg.AutoRepair, "library_job": a.queue.LibraryStatus(), "unread": unread, "last_event": last, "local": localConsole(r), "stats": stats, "progress": a.queue.Progress(), "paused": a.queue.Paused(), "metadata_order": a.cfg.MetadataOrder(),
+	pendingArt, err := a.db.PendingArt(r.Context())
+	if err != nil {
+		fail(w, 500, err)
+		return
+	}
+	respond(w, 200, object{"tray_status": a.trayInfo(), "pending_art": len(pendingArt), "auto_repair": a.cfg.AutoRepair, "library_job": a.queue.LibraryStatus(), "unread": unread, "last_event": last, "local": localConsole(r), "stats": stats, "progress": a.queue.Progress(), "paused": a.queue.Paused(), "metadata_order": a.cfg.MetadataOrder(),
 		"qb_mode": a.cfg.QBMode, "qb_poll": a.queue.PollStatus(),
 		"maintenance_warning": a.queue.MaintenanceWarning(),
 		"configured":          a.engine != nil && a.cfg.MetadataReady(), "nas": a.cfg.NASRoot, "target_type": a.cfg.TargetType, "destination": a.cfg.Destination(), "provider": a.cfg.Provider, "metadata_ready": a.cfg.MetadataReady(), "emby": a.cfg.EmbyURL != "", "tmdb": a.cfg.TMDBKey != "", "scan_minutes": a.cfg.ScanMinutes})
@@ -321,6 +335,17 @@ func (a *App) pause(w http.ResponseWriter, r *http.Request) {
 	if p.Paused == nil {
 		fail(w, 400, errors.New("需要队列状态"))
 		return
+	}
+	if !a.configured.TryLock() {
+		fail(w, 409, errors.New("请等待维护操作结束"))
+		return
+	}
+	defer a.configured.Unlock()
+	select {
+	case <-a.Changed:
+		fail(w, 409, errors.New("服务正在重载"))
+		return
+	default:
 	}
 	a.queue.Pause(*p.Paused)
 	respond(w, 200, object{"paused": a.queue.Paused()})
@@ -583,12 +608,12 @@ func (a *App) save(w http.ResponseWriter, r *http.Request) {
 		fail(w, 403, errors.New("数据管理白名单仅可在部署机上通过 127.0.0.1 设置"))
 		return
 	}
-	if !a.dataAllowed(r) && (c.CacheMB != a.cfg.CacheMB || c.BackupHours != a.cfg.BackupHours) {
+	if !a.dataAllowed(r) && (c.CacheMB != a.cfg.CacheMB || c.BackupHours != a.cfg.BackupHours || c.BackupKeep != a.cfg.BackupKeep || c.BackupDays != a.cfg.BackupDays) {
 		fail(w, 403, errors.New("当前 IP 未加入数据管理白名单，不能更改缓存和自动备份设置"))
 		return
 	}
-	if !localConsole(r) && (c.ShareMode != a.cfg.ShareMode || c.SharePath != a.cfg.SharePath || c.Protect != a.cfg.Protect) {
-		fail(w, 403, errors.New("共享目录与凭据保护仅可在部署机设置"))
+	if !localConsole(r) && (c.ShareMode != a.cfg.ShareMode || c.SharePath != a.cfg.SharePath || c.Protect != a.cfg.Protect || c.Tray != a.cfg.Tray) {
+		fail(w, 403, errors.New("托盘、共享目录与凭据保护仅可在部署机设置"))
 		return
 	}
 	if err := a.configureAccess(r, &c, input.Password); err != nil {
