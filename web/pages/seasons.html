@@ -1,0 +1,66 @@
+ <template v-if="view==='seasons'">
+  <div class="panel seasonTools">
+   <div class="seasonHeading"><div><h2>动画正片 <span class="count">{{tracking.items.length}} 季</span></h2>
+    <p class="sub">按入库记录统计，同集多个版本只计一次。{{data.paused?'队列已暂停，复查只核对文件和放送信息。':'复查只处理指定季，并沿用当前自动整理设置。'}}</p></div>
+    <a href="#settings" @click="changeMode(true);group=0" class="sub">完结归档 {{tracking.archive?'已开':'已关'}}　蓝光洗版 {{tracking.upgrade?'已开':'已关'}} ›</a>
+   </div>
+   <div class="seasonControls">
+    <div class="seasonTabs"><button v-for="f in seasonStats" :key="f[0]" :class="{active:seasonFilter===f[0]}" :aria-pressed="seasonFilter===f[0]" @click="seasonFilter=f[0];seasonLimit=24">{{f[1]}} <b>{{f[2]}}</b></button></div>
+    <input type="search" v-model="seasonQuery" @input="seasonLimit=24" aria-label="搜索追番" placeholder="搜索片名、来源、条目编号">
+   </div>
+  </div>
+  <section class="panel mfTools">
+   <div class="mfLine"><h2>放送日历</h2><button v-if="data.qb_mode?.startsWith('webui')" :disabled="busy" @click="getDownloads">{{downloads?'刷新下载状态':'对照 qBittorrent'}}</button></div>
+   <div class="mfCalendar" v-if="calendar.length">
+    <button v-for="s in calendar" :key="seasonKey(s)" @click="seasonQuery=s.title;seasonLimit=24;seasonFilter='all'"><strong>{{weekday(s.next_date)}} · E{{s.next}}</strong><span>{{s.title}}</span></button>
+   </div>
+   <p v-else class="sub">复查本季后，将在这里显示有下次放送日期的番剧。</p>
+   <template v-if="downloads">
+    <div class="mfLine"><span>{{date(downloads.at)}} · {{downloads.items.length}} 个符合当前分类和映射的下载</span><a v-if="downloads.url" :href="downloads.url" rel="noreferrer" target="_blank">打开 WebUI ↗</a><input type="search" v-model="downloadQuery" aria-label="筛选下载" placeholder="筛选下载任务"></div>
+    <div class="mfList"><div class="mfLine" v-for="(d,j) in downloadRows" :key="j"><span class="path">{{d.name}}</span><span>{{(100*d.progress).toFixed(1)}}% · {{downloadState(d)}}</span></div></div>
+    <details v-if="downloads.absent.length"><summary>已入库，未在下载列表中找到的路径 · {{downloads.absent.length}}</summary><div class="mfList"><div class="path" v-for="p in downloads.absent">{{p}}</div></div></details>
+   </template>
+  </section>
+  <div v-if="!seasonRows.length" class="panel empty seasonBlank"><ico name="film"></ico>{{tracking.items.length?'没有符合筛选条件的季':tracking.legacy?'旧版目录布局不支持动画追番统计':'当前媒体库暂无带入库清单的动画正片'}}</div>
+  <div v-else class="seasonGrid">
+   <article class="panel seasonCard" v-for="s in seasonRows.slice(0,seasonLimit)" :key="seasonKey(s)">
+    <div class="seasonHeading">
+     <div><div class="seasonMeta">{{providers[s.provider]}} #{{s.id}}　·　S{{String(s.season).padStart(2,'0')}}</div><h2>{{s.title}}</h2></div>
+     <span class="stateChip" :class="{complete:s.broadcast==='已完结',problem:s.state==='issue'}">{{s.broadcast}}</span>
+    </div>
+    <div class="seasonNumbers"><span>已收 <strong>{{s.collected}}</strong> / {{s.expected||'未知'}} 集</span><span>{{Object.entries(s.folders).map(([name,n])=>name+' '+n).join('　')}}</span></div>
+    <div class="seasonBar" :class="{unknown:!s.expected}"><i :style="{width:s.expected?Math.min(100,100*s.collected/s.expected)+'%':'0%'}"></i></div>
+    <div class="seasonNotes">
+     <div v-if="s.aired" class="accepted">已播至 E{{s.aired}}{{s.caught_up?' · 已追平':''}}</div>
+     <div v-if="s.pending?.length" class="muted">待播或尚未确认　{{episodeRanges(s.pending)}}</div>
+     <div v-for="d in waitingEpisodes(s)" class="sub">E{{d.episode}} · {{(100*d.progress).toFixed(1)}}% · {{downloadState(d)}}</div>
+     <div v-if="notRequested(s).length" class="warn">{{s.expected?'缺集':'已收范围内缺集'}}　{{episodeRanges(notRequested(s))}} <button class="link" @click="copyMissing(s)">复制首个缺集搜索词</button></div>
+     <div v-if="s.duplicates.length" class="warn">多版本　{{episodeRanges(s.duplicates)}}</div>
+     <div :class="s.state==='issue'?'errorText':'muted'">{{s.reason}}</div>
+     <details v-if="s.issue"><summary>查看复查问题</summary><div class="path errorText">{{s.issue}}</div></details>
+     <div class="warn" v-if="s.repair_ids?.length">{{s.lost_videos?.length||0}} 个视频缺失，另有 {{s.repair_ids.length-(s.lost_videos?.length||0)}} 条记录缺少配套文件</div>
+     <button class="link" @click="prepareRebind(s)" :disabled="libraryBusy">修正本季绑定与集号 ›</button>
+     <div v-if="rebind&&seasonKey(rebind)===seasonKey(s)" class="mfRebind">
+      <label>新来源<select v-model="rebind.next_provider"><option v-for="(name,k) in providers" :value="k">{{name}}</option></select></label>
+      <label>作品 ID<input type="number" min="1" v-model.number="rebind.next_id"></label>
+      <label>目标季<input type="number" min="1" v-model.number="rebind.next_season"></label>
+      <label>集数偏移<input type="number" v-model.number="rebind.offset"></label>
+      <button :disabled="libraryBusy" @click="rebind=null">取消</button><button :disabled="libraryBusy" @click="planLibrary({...rebind})">预览新路径</button>
+     </div>
+     <details><summary>查看分集路径</summary>
+      <div class="episodePaths"><div class="path" v-for="e in s.episodes" :key="e.path"><b>E{{e.number}} · {{e.folder}}</b> <span class="warn" v-if="e.damaged">{{e.lost?'视频缺失':'配套文件缺失'}}</span> {{e.path}}</div></div>
+     </details>
+    </div>
+    <footer>
+     <span>{{s.checked_at?'上次复查 '+date(s.checked_at):'尚未复查'}}</span>
+     <div class="libraryButtons">
+      <button v-if="s.repair_ids?.length" class="primary" :disabled="libraryBusy" @click="planLibrary({action:'repair',ids:s.repair_ids})">修复缺失</button>
+      <button v-if="s.lost_videos?.length" :disabled="libraryBusy" @click="planLibrary({action:'clear',ids:s.lost_videos})">清除失效记录</button>
+      <button class="removeTask" @click="planWork(s)" :disabled="libraryBusy">整季回滚</button>
+      <button @click="recheck(s)" :disabled="libraryBusy"><ico name="refresh"></ico>{{checking===seasonKey(s)?'复查中…':'复查本季'}}</button>
+     </div>
+    </footer>
+   </article>
+  </div>
+  <button v-if="seasonRows.length>seasonLimit" @click="seasonLimit+=24">显示更多</button>
+ </template>

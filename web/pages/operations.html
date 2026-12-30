@@ -1,0 +1,39 @@
+<div v-if="serviceState" class="overlay" role="status">
+ <section class="panel dialog">
+  <h2>{{serviceState==='shutdown'?'已发送关闭请求':serviceState==='timeout'?'暂时无法重新连接':'正在重启 MediaFlow'}}</h2>
+  <p>{{serviceState==='shutdown'?'服务退出后可关闭此页面。需要使用时，在部署电脑上重新运行 MediaFlow.exe。':serviceState==='timeout'?'请检查部署电脑上的服务状态。':'任务队列正在重新加载，页面将在连接恢复后自动刷新。'}}</p>
+  <button v-if="serviceState!=='restart'" @click="reloadPage">重新连接</button>
+ </section>
+</div>
+<div v-if="libraryChoice" class="overlay" @click.self="closeDialog">
+ <section class="panel dialog scanDialog" role="dialog" aria-modal="true" aria-labelledby="libraryTitle">
+  <button class="x" @click="closeDialog" aria-label="关闭"><ico name="x"></ico></button>
+  <h2 id="libraryTitle">{{libraryChoice.label}} <span class="count">{{libraryChoice.plan.items.length}} 条记录</span></h2>
+  <template v-if="libraryChoice.work">
+   <p>{{libraryChoice.work.title}} · {{providers[libraryChoice.request.provider]}} #{{libraryChoice.request.id}}</p>
+   <div class="seasonTabs">
+    <button :class="{active:libraryChoice.request.season!=null}" :disabled="busy" @click="planWork(libraryChoice.work)">仅第 {{libraryChoice.work.season}} 季</button>
+    <button :class="{active:libraryChoice.request.season==null}" :disabled="busy" @click="planWork(libraryChoice.work,true)">整部作品 · 所有季</button>
+   </div>
+   <p class="errorText">将撤回所列在库版本，删除本批独占的 {{libraryChoice.plan.file_count}} 个文件。源视频加入排除管理。其他记录共用的文件和暂存版本会保留。</p>
+  </template>
+  <p v-else-if="libraryChoice.request.action==='rebind'" class="warn">逐集核验源文件，重新生成元数据和路径，撤回旧版独占文件。各集分别提交，停止或失败不会撤销已完成的集。{{data.paused?'请先恢复队列。':''}}</p>
+  <p v-else-if="libraryChoice.request.action==='clear'" class="warn">只清除主视频已缺失的入库记录和归属信息，保留残留文件。不会加入排除，后续自动扫描可能重新入库。若想保留原有文件并补齐缺失，请改用修复。</p>
+  <template v-else>
+   <p>按原入库路径和绑定补齐 {{libraryChoice.plan.file_count}} 个文件。已有文件保留不变。每条记录单独核验和提交，失败原因可在通知中心查看。</p>
+   <p class="warn" v-if="data.paused">队列已暂停，请恢复队列后再修复。</p>
+  </template>
+  <div class="restoreFiles">
+   <div v-for="item in libraryChoice.plan.items" :key="item.record.id">
+    <strong>#{{item.record.id}} · {{item.record.title}}</strong>
+    <span v-if="item.missing_video" class="warn">　视频已缺失</span>
+    <div class="path">{{item.record.target_path}}</div><div class="path accepted" v-if="item.next_target">→ {{item.next_target}}</div>
+    <div class="path muted">来源　{{item.record.source_path}}</div>
+    <details v-if="item.paths.length"><summary>涉及 {{item.paths.length}} 个文件</summary><div class="path" v-for="p in item.paths">{{p}}</div></details>
+   </div>
+  </div>
+  <div class="restoreActions"><button @click="closeDialog" :disabled="busy">取消</button>
+   <button :class="['repair','rebind'].includes(libraryChoice.request.action)?'primary':'destructive'" :disabled="libraryBusy||(data.paused&&['repair','rebind'].includes(libraryChoice.request.action))" @click="startLibrary">确认{{libraryChoice.label}}</button>
+  </div>
+ </section>
+</div>

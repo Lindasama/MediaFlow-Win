@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"io"
+	"mediaflow/internal/matcher"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -16,7 +17,7 @@ import (
 
 func TestChineseTitleMatching(t *testing.T) {
 	const tc, sc = "學生會也有洞！", "学生会也有洞！"
-	if score := similarity(normalized(tc), normalized("学生会也有洞!")); score != 1 {
+	if score := matcher.Similarity(matcher.Normalize(tc), matcher.Normalize("学生会也有洞!")); score != 1 {
 		t.Fatal("script and punctuation mismatch", score)
 	}
 	const series = `{"id":283938,"name":"学生会也有洞！","original_name":"生徒会にも穴はある！","first_air_date":"2026-10-01"}`

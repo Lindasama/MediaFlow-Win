@@ -11,6 +11,7 @@ import (
 
 	"mediaflow/internal/config"
 	"mediaflow/internal/database"
+	"mediaflow/internal/library"
 	"mediaflow/internal/parser"
 	"mediaflow/internal/tmdb"
 )
@@ -83,10 +84,6 @@ func (e *Engine) Maintain(ctx context.Context, db *database.Store, key database.
 	return failures
 }
 
-func finished(provider string, b tmdb.Broadcast) bool {
-	return b.Count > 0 && b.Count <= 9999 && (b.Ended && !b.Airing || provider == "tmdb" && b.FinalePending)
-}
-
 // Manual rechecks have a pause callback. They inspect every receipt even
 // when automation is disabled. No network request holds a publication lock.
 func (e *Engine) checkSeason(ctx context.Context, db *database.Store, k database.SeasonKey, items []publication, lookup SeasonLookup, refresh func(string), probe bool, paused func() bool) error {
@@ -125,7 +122,7 @@ func (e *Engine) checkSeason(ctx context.Context, db *database.Store, k database
 		fileErr = e.inspectSeason(ctx, db, items, checked)
 	}
 	count := 0
-	if e.archive && serial && finished(k.Provider, broadcast) && broadcast.Count <= len(items) {
+	if e.archive && serial && library.Finished(k.Provider, broadcast) && broadcast.Count <= len(items) {
 		count = broadcast.Count
 	}
 	if problem == nil && fileErr == nil && (count > 0 || upgrade) && (paused == nil || !paused()) {
@@ -142,7 +139,7 @@ func (e *Engine) checkSeason(ctx context.Context, db *database.Store, k database
 		if err := e.saveCheck(ctx, db, k, broadcast, query, failures, checked); err != nil {
 			return errors.Join(failures, fileErr, err)
 		}
-		if query && len(items) > 0 && finished(k.Provider, broadcast) {
+		if query && len(items) > 0 && library.Finished(k.Provider, broadcast) {
 			season := e.describe(k, items, seasonCheck{Broadcast: broadcast}, false)
 			if len(season.Missing) > 0 {
 				db.Notify("缺集", "warning", fmt.Sprintf("%s S%02d · 缺少 %d 集，前几集为 %v", season.Title, k.Season, len(season.Missing), season.Missing[:min(len(season.Missing), 12)]))

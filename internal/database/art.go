@@ -16,8 +16,21 @@ type ArtJob struct {
 	Names []string
 }
 
+// Drive both queries from the small, indexed pending-key range. Require the
+// canonical key too, since SQLite accepts trailing characters in a numeric cast.
+const pendingArtFrom = ` FROM settings AS a CROSS JOIN media_records AS m
+ WHERE a.key GLOB 'pending-art:*' AND m.id=CAST(substr(a.key,length('pending-art:')+1) AS INTEGER)
+ AND a.key='pending-art:'||m.id AND m.status='COMPLETED' AND m.target_path IS NOT NULL
+ AND EXISTS (SELECT 1 FROM published_files WHERE key='files:'||m.id)`
+
+func (s *Store) PendingArtCount(ctx context.Context) (int, error) {
+	var n int
+	err := s.db.QueryRowContext(ctx, "SELECT COUNT(*)"+pendingArtFrom).Scan(&n)
+	return n, err
+}
+
 func (s *Store) PendingArt(ctx context.Context) (out []ArtJob, err error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT id,value FROM media_records JOIN settings ON key='pending-art:'||id WHERE status='COMPLETED' AND target_path IS NOT NULL AND EXISTS(SELECT 1 FROM published_files WHERE key='files:'||media_records.id) ORDER BY id`)
+	rows, err := s.db.QueryContext(ctx, "SELECT m.id,a.value"+pendingArtFrom+" ORDER BY m.id")
 	if err != nil {
 		return nil, err
 	}

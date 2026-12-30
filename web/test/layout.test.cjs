@@ -2,7 +2,7 @@
 // Optional browser regression test. Playwright is only needed on the test machine.
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const path = require('node:path');
+const {serveAsset} = require('./assets.cjs');
 
 let playwright;
 try {
@@ -27,8 +27,11 @@ test('console aligns actions, checkboxes and form controls across breakpoints', 
     {path:file, size:12345, kind:'dismissed', reason:'已删除的待确认任务', restore_id:'1'},
     {path:'D:\\Anime\\E03.mkv', size:1234, kind:'undone', reason:'已回滚', restore_id:'2'}
   ];
+  page.on('console',m=>{if(m.type()==='error'&&/TypeError|ReferenceError|SyntaxError/.test(m.text()))errors.push(m.text())});
   const data = {
     '/api/dashboard':{stats:{review:120},tray_status:{state:'ready'}, unread:35, destination:'D:\\Media', progress:{}},
+    '/api/sources':{mode:'webui_auto',layout:'categorized',paths:['D:/Anime',file],targets:{Serial:'D:/AnimeLibrary'},categories:['anime'],mappings:[{remote:'/remote',local:'D:/Anime'}]},
+    '/api/seasons':{items:[]},
     '/api/exclusions':{items},
     '/api/health':{report:{items:[
       {kind:'文件缺失',path:file,record_id:1,video:true},
@@ -38,11 +41,11 @@ test('console aligns actions, checkboxes and form controls across breakpoints', 
       {kind:'文件改动',path:'D:\\Media\\e04.mkv',record_id:4}
     ],counts:{文件缺失:4,文件改动:1},issues:5,managed:10,scanned:6}},
     '/api/scan/jobs':{done:true, plan:{items, count:0}},
-    '/api/records':{items:[{id:1, source_path:file, title:'示例作品', metadata_id:4, provider:'tmdb',
+    '/api/records':{items:[{id:1, source_path:file, file_size:12345, title:'示例作品', metadata_id:4, provider:'tmdb',
       status:'MANUAL_REVIEW', updated_at:'2026-01-01T00:00:00Z'}], total:1},
     '/api/settings':{source_paths:['D:\\Anime'], qb_mode:'webui_auto', qb_mappings:[{remote:'/tv',local:'D:\\Anime'}],
       proxy:'http://localhost:7890',tmdb_api_key:'fixture',provider_proxies:{bangumi:'direct',anilist:'socks5://localhost:1080'}},
-    '/api/admin/status':{desktop:true,mode:'Windows 桌面',version:'1.7.0',sessions:[]},
+    '/api/admin/status':{desktop:true,mode:'Windows 桌面',version:'1.8.0',sessions:[]},
     '/api/rules/test':{rule:{action:'review',name:'示例命中'}},
     '/api/lan':{local:true,enabled:true,data_allowed:true,client_ip:'127.0.0.1'},
     '/api/data/status':{revision:'abcd1234',counts:{},migration:{counts:{}},cache:{bytes:0,limit:256}},
@@ -67,8 +70,7 @@ test('console aligns actions, checkboxes and form controls across breakpoints', 
           paths:action==='clear'?[]:[file],missing_video:id===1}))}});
     }
     if (Object.hasOwn(data, url.pathname)) return route.fulfill({json:data[url.pathname]});
-    if (!['index.html','vue.js','app.js','tailwind.css','style.css'].includes(name)) return route.abort();
-    return route.fulfill({path:path.join(__dirname,'..',name)});
+    return serveAsset(route,name);
   });
 
   async function check(width, pairs) {
@@ -89,7 +91,18 @@ test('console aligns actions, checkboxes and form controls across breakpoints', 
   }
 
   const widths = [320,390,768,1024,1440];
-  await page.goto('http://localhost/#exclusions');
+  await page.goto('http://localhost/');
+  await page.locator('.queueStrip').waitFor();
+  assert.equal(await page.locator('nav a').count(),7);
+  for(const width of widths)await check(width,[]);
+  await page.locator('.queueStrip a').last().click();
+  await page.locator('.filters .picked',{hasText:'失败'}).waitFor();
+  await page.click('nav a[href="#sources"]');
+  await page.waitForSelector('.targetSummary');
+  assert.equal(await page.locator('.sourceTargets .sourceItem').count(),6);
+  for(const width of widths)await check(width,[]);
+  await page.click('nav a[href="#queue"]');
+  await page.click('.pageTabs a[href="#exclusions"]');
   await page.waitForSelector('.exclusionRow');
   for (const width of widths) await check(width, [
     ['.scanTools input','.scanTools select','height'],
@@ -123,6 +136,7 @@ test('console aligns actions, checkboxes and form controls across breakpoints', 
     ['.dialog .query','.dialog form button','height']
   ]);
   await page.keyboard.press('Escape');
+  await page.click('nav a[href="#seasons"]');
   await page.click('a[href="#health"]');
   await page.waitForSelector('.repairRow');
   assert.equal(await page.locator('.repairRow').count(),2);
@@ -141,7 +155,20 @@ test('console aligns actions, checkboxes and form controls across breakpoints', 
   await page.waitForSelector('#libraryTitle');
   assert.match(await page.innerText('#libraryTitle'),/清除失效记录\s*1 条记录/);
   await page.keyboard.press('Escape');
-  await page.click('a[href="#settings"]');
+  await page.click('nav a[href="#settings"]');
+  await page.locator('.modeSwitch').waitFor();
+  assert.equal(await page.locator('.settingTabs button').count(),4);
+  const draft=page.getByLabel(/下载源目录/).first();
+  await draft.fill('D:/NewDownloads');
+  for (const width of widths)await check(width,[]);
+  const advanced=page.getByRole('button',{name:'高级设置',exact:true});
+  await advanced.click();
+  assert.equal(await page.locator('.settingTabs button').count(),8);
+  await page.getByLabel(/目标磁盘预留空间/).fill('9');
+  await page.getByRole('button',{name:'基础设置',exact:true}).click();
+  assert.equal(await draft.inputValue(),'D:/NewDownloads');
+  await advanced.click();
+  assert.equal(await page.getByLabel(/目标磁盘预留空间/).inputValue(),'9');
   await page.getByRole('button',{name:'qBittorrent', exact:true}).click();
   await page.waitForSelector('.mapRow');
   for (const width of widths) await check(width, [

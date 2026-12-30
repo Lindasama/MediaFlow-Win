@@ -4,15 +4,16 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"mediaflow/internal/matcher"
 	"strings"
 
 	"mediaflow/internal/parser"
 )
 
 func hasTitleMatch(items []Match, query string) bool {
-	name := normalized(query)
+	name := matcher.Normalize(query)
 	for _, m := range items {
-		if max(similarity(name, normalized(m.Title)), similarity(name, normalized(m.Original))) >= minimumConfidence {
+		if max(matcher.Similarity(name, matcher.Normalize(m.Title)), matcher.Similarity(name, matcher.Normalize(m.Original))) >= matcher.MinimumConfidence {
 			return true
 		}
 	}
@@ -23,11 +24,11 @@ func (a anime) named(name string) bool {
 	if name == "" {
 		return false
 	}
-	if normalized(a.Title) == name || normalized(a.OriginalTitle) == name {
+	if matcher.Normalize(a.Title) == name || matcher.Normalize(a.OriginalTitle) == name {
 		return true
 	}
 	for _, alias := range a.aliases {
-		if normalized(alias) == name {
+		if matcher.Normalize(alias) == name {
 			return true
 		}
 	}
@@ -37,7 +38,7 @@ func (a anime) named(name string) bool {
 // Only a unique, exact Bangumi name or alias may supply alternative search
 // terms. Do not infer identity from search rank, or treat a Bangumi ID as TMDB.
 func (c *Client) aliasSubject(ctx context.Context, f parser.Filename) (anime, error) {
-	name := normalized(f.Title)
+	name := matcher.Normalize(f.Title)
 	if name == "" || len(f.Title) > 512 {
 		return anime{}, nil
 	}
@@ -88,13 +89,13 @@ func (c *Client) aliasMatches(ctx context.Context, f parser.Filename) ([]Match, 
 	}
 	year := fmt.Sprint(item.Year)
 	names := []string{item.OriginalTitle, item.Title}
-	original, title := normalized(item.OriginalTitle), normalized(item.Title)
-	seenName := map[string]bool{normalized(f.Title): true}
+	original, title := matcher.Normalize(item.OriginalTitle), matcher.Normalize(item.Title)
+	seenName := map[string]bool{matcher.Normalize(f.Title): true}
 	seenID := map[int]bool{}
 	var matches []Match
 	var warning string
 	for _, query := range names {
-		key := normalized(query)
+		key := matcher.Normalize(query)
 		if key == "" || seenName[key] || len(query) > 512 {
 			continue
 		}
@@ -110,7 +111,7 @@ func (c *Client) aliasMatches(ctx context.Context, f parser.Filename) ([]Match, 
 			if seenID[m.ID] || m.Date != year {
 				continue
 			}
-			local, raw := normalized(m.Title), normalized(m.Original)
+			local, raw := matcher.Normalize(m.Title), matcher.Normalize(m.Original)
 			originalMatch := original != "" && (original == raw || original == local)
 			titleMatch := title != "" && (title == local || title == raw)
 			if !originalMatch && !titleMatch {

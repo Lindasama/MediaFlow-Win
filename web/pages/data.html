@@ -1,0 +1,79 @@
+ <template v-if="view==='data'">
+  <p v-if="dataError" class="notice danger">{{dataError}}</p>
+  <section v-else-if="lan.data_allowed===false" class="panel seasonTools ops vault">
+   <h2>当前设备未获数据管理权限</h2>
+   <p>部署机看到的客户端 IP 是 <strong>{{lan.client_ip}}</strong>。请在部署机上通过 127.0.0.1 打开「系统设置 → 数据与共享」，将这个 IP 或所在的可信内网网段加入数据管理白名单。</p>
+   <p class="sub">保存设置后重新登录。白名单只控制数据管理权限，其他页面仍可使用。</p>
+  </section>
+  <template v-if="storage">
+   <section class="panel seasonTools ops vault">
+    <div class="seasonHeading">
+     <div><h2>部署机数据 <span class="count">JSON + SQLite</span></h2>
+     <p class="sub">配置版本 {{storage.revision.slice(0,8)}} · {{storage.protected?'Windows 当前用户保护':'便携凭据'}} · <a href="#settings" @click="selectGroup(4)">{{lan.local?'数据管理白名单与存储设置':'修改存储设置'}} ›</a></p></div>
+     <button :disabled="busy" @click="manage('check')">检查完整性</button>
+    </div>
+    <p v-if="!lan.local" class="sub">内网访问 · {{lan.client_ip}} 已获授权。恢复备份和重绑下载目录请在部署机上操作。</p>
+    <div class="vaultStats">
+     <div v-for="[k,title] in [['records','任务记录'],['completed','已入库'],['series','系列记忆'],['files','文件归属'],['holds','暂存版本'],['exclusions','排除记录']]"><small>{{title}}</small><strong>{{storage.counts[k]}}</strong></div>
+    </div>
+    <details><summary>初次迁移报告 · {{date(storage.migration.at)}}</summary>
+     <p>迁入 {{storage.migration.counts.records}} 条任务、{{storage.migration.counts.series}} 条系列记忆。{{storage.migration.digest?'旧库和配置已备份。':'初次建库，已保留原始配置。'}}</p>
+     <p class="path">backups/migration/{{storage.migration.backup}}/manifest.json</p>
+     <p class="path">迁移后摘要 {{storage.migration.converted}}</p>
+    </details>
+   </section>
+   <div class="vaultGrid">
+    <section class="panel seasonTools ops vault">
+     <h2>本地备份</h2><p class="sub">{{storage.backup_hours?'每 '+storage.backup_hours+' 小时自动备份':'定时备份已关闭'}}。快照包含配置和凭据，不包含媒体。{{lan.local?'恢复前请暂停队列。':'快照只保存在部署机上。'}}</p>
+     <div class="opButtons"><button :disabled="busy" @click="loadBackups(true)">创建备份</button><button :disabled="busy" @click="loadBackups(false)">查看备份</button></div>
+     <div v-if="backupsOpen" class="vaultList">
+      <p v-if="!backups.length">尚无备份</p>
+      <div v-for="b in backups" class="backupRow"><span class="path">{{b.id?.startsWith('auto-')?'定时 · ':''}}{{date(b.at)}} · {{bytes(b.size)}}</span><button v-if="lan.local" :disabled="busy||!data.paused" @click="restoreBackup(b)">恢复</button></div>
+     </div>
+    </section>
+    <section class="panel seasonTools ops vault">
+     <h2>磁盘缓存</h2>
+     <p class="sub">{{storage.cache.files}} 个文件 · {{bytes(storage.cache.bytes)}} / {{bytes(storage.cache.limit)}}</p>
+     <progress :value="storage.cache.bytes" :max="storage.cache.limit"></progress>
+     <p class="sub">元数据与下载清单会重新获取。清理后重载服务。</p>
+     <button :disabled="busy" @click="manage('cache')">清理缓存</button>
+    </section>
+   </div>
+   <section class="panel seasonTools ops vault">
+    <h2>识别库与规则</h2>
+    <p class="sub">识别库仅导出已映射的系列和相对目录。规则包含全局别名、正则和下载分类。历史省略路径、错误信息及登录凭据。</p>
+    <div class="opButtons"><button v-for="[k,title] in [['series','识别库 JSON'],['rules','规则 JSON'],['history','历史 JSON'],['csv','历史 CSV']]" :disabled="busy" @click="exportData(k)">导出{{title}}</button></div>
+    <p v-if="storage.external" class="warn">检测到外部修改，已暂停更新 data/series.json。导入时会备份编辑稿。</p>
+    <div class="opButtons">
+     <input type="file" accept=".json" aria-label="选择规则或识别库" @change="upload=$event.target.files[0];proposal=null">
+     <button :disabled="busy||!upload" @click="planData('import','upload')">预览导入</button>
+     <button :disabled="busy" @click="planData('import','mirror')">预览本机 series.json</button>
+     <button v-if="storage.mode==='publisher'" :disabled="busy" @click="planData('share')">预览发布</button>
+     <button v-if="storage.mode==='subscriber'" :disabled="busy" @click="planData('import','share')">预览订阅更新</button>
+    </div>
+    <label class="inlineOpt"><input type="checkbox" v-model="allowReplace" @change="proposal=null">允许本机导入更新未锁定的同名系列。订阅始终跳过冲突。</label>
+   </section>
+   <section v-if="lan.local" class="panel seasonTools ops vault">
+    <div class="seasonHeading"><h2>下载目录重绑</h2><button @click="toggle" :disabled="busy">{{data.paused?'恢复队列':'暂停队列'}}</button></div>
+    <p class="sub">先把下载文件放到新目录，再暂停队列。按相对路径和大小核对，保留媒体库路径和缺失的已完成记录。重绑后在通知中心核对结果。</p>
+    <div v-if="storage.ids?.length" class="mapRow">
+     <label>原目录<select v-model="rootID" @change="proposal=null"><option v-for="(id,i) in storage.ids" :value="id">{{id}} · {{storage.roots[i]}}</option></select></label>
+     <label>新下载目录<input v-model.trim="newRoot" @input="proposal=null" placeholder="D:\Downloads"></label>
+     <button :disabled="busy||!data.paused||!newRoot" @click="planData('relocate')">预演重绑</button>
+    </div>
+    <p v-else>请先在系统设置中添加下载源目录。</p>
+   </section>
+   <section v-if="proposal" class="panel seasonTools ops vault proposal" role="status" v-for="p in [proposal.result]">
+    <h2>核对变更</h2>
+    <p v-if="proposal.action==='relocate'">{{p.root}} → {{p.to}} · 重绑 {{p.records}} 条任务、{{p.series}} 条记忆和 {{p.exclusions}} 条排除记录。保留 {{p.missing}} 条缺失文件的原路径。</p>
+    <p v-else-if="proposal.action==='share'">共享文件现有 {{p.old}} 条，发布后 {{p.count}} 条，未映射 {{p.unmapped}} 条。{{p.same?'文件相同。':'此操作会替换共享文件。'}}</p>
+    <template v-else-if="p.after"><p>以下规则将整体替换并重载服务。</p><details><summary>原有规则</summary><pre>{{JSON.stringify(p.before,null,2)}}</pre></details><pre>{{JSON.stringify(p.after,null,2)}}</pre></template>
+    <template v-else>
+     <p>新增 {{p.added}} · 更新 {{p.changed}} · 一致 {{p.same}} · 跳过 {{p.skipped}}</p>
+     <div class="vaultList"><p v-for="note in p.changes">{{note}}</p><p v-for="note in p.issues" class="warn">{{note}}</p></div>
+     <p v-if="p.added+p.changed>100||p.skipped>50" class="sub">仅列出前 100 项变更和前 50 项跳过原因。</p>
+    </template>
+    <div class="opButtons"><button :disabled="busy" @click="proposal=null">取消</button><button :disabled="busy" class="primary" @click="applyData">确认应用</button></div>
+   </section>
+  </template>
+ </template>

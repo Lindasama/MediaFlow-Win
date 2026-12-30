@@ -1,0 +1,130 @@
+ <template v-if="view==='settings'&&cfg">
+  <p v-if="stats.active" class="hint">保存设置将重载服务，未完成的传输会重新排队。建议等待当前任务完成后再保存。</p>
+  <div class="settingsMode">
+   <mode-switch :advanced="advanced" @change="changeMode"></mode-switch>
+   <span>{{advanced?'全部设置，包括自动化、网络与部署选项。':'显示常用选项，切换模式会保留未保存的修改。'}}</span>
+   <button v-if="lan.enabled" :disabled="busy" @click="logout" class="link">退出登录</button>
+  </div>
+  <div class="settingTabs flex flex-wrap gap-2"><button v-for="(g,i) in (advanced?groups:groups.slice(0,4))" :key="g.name" :aria-pressed="group===i" :class="{picked:group===i}" @click="selectGroup(i)">{{g.name}}</button></div>
+<!--{template "network.html" .}-->
+<!--{template "rules.html" .}-->
+<!--{template "deployment.html" .}-->
+  <section v-else class="panel settings">
+   <h2><ico :name="groups[group].icon"></ico>{{groups[group].name}}</h2>
+   <button v-if="group===2" class="link networkJump" @click="selectGroup(5)">配置代理、重试和连接诊断 ›</button>
+   <button v-if="advanced&&group===0&&lan.local" class="link networkJump" @click="selectGroup(4)">设置数据管理白名单 ›</button>
+   <div class="fields grid md:grid-cols-2 gap-6">
+    <template v-if="group===4">
+     <label v-if="lan.local" class="md:col-span-2">数据管理白名单
+      <textarea v-model="cfg.data_allowlist" aria-label="数据管理白名单" placeholder="例如 192.168.50.23 或 192.168.50.0/24" rows="3" spellcheck="false"></textarea>
+      <span>留空时仅限本机。每行填写一个内网 IPv4 地址或 CIDR 网段，也可用逗号分隔，最多 64 条。建议只填写管理设备的 IP。</span>
+      <span>{{cfg.lan_enabled?'白名单内仍需管理员登录，可检查数据、导入导出、清缓存和创建备份。':'局域网访问已关闭，白名单暂不生效。可在「目录与扫描」开启局域网访问并设置密码。'}}恢复备份、重绑目录和修改白名单仅限部署机。</span>
+     </label>
+     <p v-else class="md:col-span-2 sub">客户端 IP {{lan.client_ip}} · {{lan.data_allowed?'已获数据管理权限，可调整缓存和自动备份。':'未加入数据管理白名单。'}}请在部署机上通过 127.0.0.1 修改白名单、凭据保护和共享目录。</p>
+    </template>
+    <label v-for="f in fields" :class="{'md:col-span-2':f[3]}" :key="f[0]">{{f[1]}}
+     <select v-if="f[2]==='target'" v-model="cfg.target_type"><option value="nas">NAS 共享目录</option><option value="local">本地磁盘</option></select>
+     <select v-else-if="f[2]==='layout'" v-model="cfg.library_layout"><option value="categorized">Anime / AMovies / Movies / Episodes</option><option value="merged">Anime / Movies（含动画电影）/ Episodes</option><option value="legacy">兼容旧版 · 电影 / 剧集</option></select>
+     <select v-else-if="f[2]==='discovery'" v-model="cfg.qb_mode"><option value="directory">本机通知与目录扫描</option><option value="webui_preview">WebUI · 手动预览后入队</option><option value="webui_auto">WebUI · 自动获取已完成任务</option></select>
+     <select v-else-if="f[2]==='supplement'" v-model="cfg[f[0]]"><option value="">沿用主来源</option><option v-for="(name,key) in providers" :value="key">{{name}}</option></select>
+     <select v-else-if="f[2]==='provider'" :value="cfg.metadata_provider" @change="chooseProvider($event.target.value)"><option v-for="(name,key) in providers" :value="key">{{name}}</option></select>
+     <select v-else-if="f[2]==='fallback'" v-model="fallbackChoice"><option v-for="choice in fallbackOptions" :value="choice.value">{{choice.text}}</option></select>
+     <select v-else-if="f[2]==='memory'" v-model="cfg.series_memory"><option :value="true">开启记忆</option><option :value="false">暂停学习与复用</option></select>
+     <select v-else-if="f[2]==='share'" v-model="cfg.share_mode" :disabled="!lan.local"><option value="">关闭</option><option value="publisher">发布端</option><option value="subscriber">订阅端</option></select>
+     <select v-else-if="f[2]==='switch'" v-model="cfg[f[0]]" :disabled="['lan_enabled','protect_credentials'].includes(f[0])&&!lan.local"><option :value="true">开启</option><option :value="false">关闭</option></select>
+     <textarea v-else-if="f[2]==='area'" v-model="cfg[f[0]]" :placeholder="f[4]" rows="4" spellcheck="false"></textarea>
+     <input v-else v-model="cfg[f[0]]" :disabled="group===4&&!lan.local&&(!lan.data_allowed||f[0]==='share_path')" @input="f[0]==='tmdb_api_key'&&resetProbes('tmdb')" :type="f[2]||'text'" :placeholder="f[4]" autocomplete="off">
+     <span v-if="f[5]">{{f[5]}}</span>
+    </label>
+   </div>
+  </section>
+  <section v-if="(advanced||cfg.qb_mappings.length)&&group===1&&cfg.qb_mode?.startsWith('webui')" class="panel command ops" @input="mapResult=null">
+   <div class="seasonHeading"><h2>多路径映射</h2><button :disabled="busy||cfg.qb_mappings.length>=64" @click="cfg.qb_mappings.push({remote:cfg.qb_mappings.length?'':cfg.qb_remote_root,local:cfg.qb_mappings.length?'':cfg.source_paths.split('\n')[0]});mapResult=null">添加映射</button></div>
+   <p>匹配最具体的远端目录。每个目标须在「目录与扫描」的下载源目录中。添加规则后替代旧的单路径映射，未匹配的任务会跳过。</p>
+   <div class="mapRow" v-for="(m,i) in cfg.qb_mappings" :key="i">
+    <label>下载器目录<input v-model.trim="m.remote" placeholder="/downloads/anime"></label>
+    <label>部署机读取路径<input v-model.trim="m.local" placeholder="\\NAS\Downloads\Anime"></label>
+    <button @click="cfg.qb_mappings.splice(i,1);mapResult=null">移除</button>
+   </div>
+   <div class="opButtons"><input type="text" v-model.trim="mapExample" placeholder="粘贴下载器中的完整路径" aria-label="测试下载路径"><button :disabled="!mapExample||busy" @click="testMapping">试算映射</button></div>
+   <p class="accepted path" v-if="mapResult">{{mapResult.rule||'直接访问'}} → {{mapResult.path}}（只计算路径，不检查磁盘）</p>
+   <label class="inlineOpt"><input type="checkbox" v-model="cfg.qb_full_scan">每次全量查询文件清单</label>
+   <p>默认增量同步。未变化的清单最多复用两小时，仍校验文件是否存在及大小。提交预览前重新查询。</p>
+  </section>
+  <section v-if="advanced&&group===0&&cfg.lan_enabled" class="panel command">
+   <h2>管理员登录</h2>
+   <p>用户名为 admin。密码至少 8 个字符，最多 72 字节。{{lan.enabled?'留空保留原密码。':''}}保存设置后需要重新登录。</p>
+   <div class="fields grid md:grid-cols-2 gap-6">
+    <label>{{lan.enabled?'新密码':'管理员密码'}}<input v-model="newPassword" type="password" autocomplete="new-password"></label>
+    <label>确认密码<input v-model="repeatPassword" type="password" autocomplete="new-password"></label>
+   </div>
+   <p v-if="lan.local&&lan.enabled&&!lan.urls?.length">未找到局域网 IPv4 地址，请检查网络连接。</p>
+   <p v-for="url in lan.urls" :key="url"><a :href="url" target="_blank" rel="noreferrer">{{url}}</a></p>
+  </section>
+  <section v-if="advanced&&group===2" class="panel command">
+   <div class="flex items-center justify-between gap-3">
+    <h2><ico name="history"></ico>系列记忆</h2>
+    <button @click="loadSeries" :disabled="busy">{{seriesOpen?'刷新':'查看记忆'}}</button>
+   </div>
+   <p v-if="!seriesOpen">查看已记住的来源和季集号。忘记某条记忆后，后续文件将重新搜索。</p>
+   <template v-else>
+    <input v-model.trim="seriesQuery" type="search" placeholder="搜索片名、目录或条目 ID" aria-label="搜索系列记忆">
+    <p v-if="!visibleSeries.length">{{series.length?'没有匹配的系列':'暂无系列记忆'}}</p>
+    <div class="seriesList">
+     <div v-for="m in visibleSeries" :key="m.key" class="seriesRow flex items-center justify-between gap-3">
+      <div class="min-w-0">
+       <strong>{{m.name}} · S{{m.source_season}} {{m.special}} → {{m.title}}</strong>
+       <div class="sub">{{providers[m.provider]}} #{{m.metadata_id}} · 第 {{m.season}} 季 · 集号偏移 {{m.offset>0?'+':''}}{{m.offset}} · {{m.confirmed?'人工确认':'自动匹配'}}</div>
+       <div class="sub path">{{m.directory}}</div>
+      </div>
+      <div class="seriesActions">
+       <strong class="accepted" v-if="m.locked">已锁定</strong>
+       <button :disabled="busy" @click="editSeries(m)">编辑</button>
+       <button class="link" :disabled="busy||m.locked" @click="forgetSeries(m)">忘记</button>
+      </div>
+     </div>
+    </div>
+   </template>
+  </section>
+  <template v-if="group===1">
+  <section v-if="cfg.qb_mode?.startsWith('webui')" class="panel command">
+   <h2>跨电脑自动整理</h2>
+   <p>保存设置后，到「仪表盘 → 扫描预览」核对文件和预计分类。WebUI 模式无需外部程序，不会递归扫描整个下载目录。请确保部署电脑有读取下载文件的权限。</p>
+  </section>
+  <section v-else class="panel command">
+   <h2><ico name="terminal"></ico>qBittorrent 接入命令</h2>
+   <p class="muted">同机部署时，将命令粘贴到 qBittorrent 的「下载完成时运行外部程序」中。命令包含私密令牌，请勿分享。分开部署时，可在下载源目录填写共享路径，使用定时扫描。</p>
+   <textarea v-if="command" ref="cmd" readonly :value="command" rows="3"></textarea>
+   <div class="flex gap-3"><button @click="generate"><ico name="terminal"></ico>生成命令</button><button v-if="command" @click="copy" class="primary"><ico name="copy"></ico>复制命令</button></div>
+  </section>
+  </template>
+  <section class="panel command ops" v-if="advanced&&(group===0||group===4)">
+   <h2>备份与恢复</h2>
+   <p v-if="!lan.local&&!lan.data_allowed">当前 IP {{lan.client_ip}} 未加入数据管理白名单。请在部署机的「数据与共享」中设置。</p>
+   <template v-else>
+    <p>本地快照保存在部署机程序目录下的 MediaFlow.Backups，包含已保存的配置、账号密钥、任务与入库清单，不含媒体文件。请限制该目录的访问权限。{{lan.local?'恢复前需暂停队列，服务会先自动备份当前状态。':'恢复备份请在部署机上操作。'}}</p>
+    <div class="opButtons">
+     <button :disabled="busy" @click="loadBackups(true)">创建备份</button>
+     <button :disabled="busy" @click="loadBackups(false)">{{backupsOpen?'刷新列表':'查看备份'}}</button>
+     <button v-if="lan.local" :disabled="busy" @click="toggle">{{data.paused?'恢复队列':'暂停队列'}}</button>
+    </div>
+    <template v-if="backupsOpen">
+     <p v-if="!backups.length">暂无本地快照。</p>
+     <div v-for="b in backups" :key="b.id" class="backupRow"><div class="path">{{b.id}} · {{bytes(b.size)}}</div><button v-if="lan.local" :disabled="busy||!data.paused" @click="restoreBackup(b)">恢复此备份</button></div>
+    </template>
+   </template>
+  </section>
+  <div v-if="!advanced" class="configLinks">
+   <button class="link" @click="selectGroup(6)">自定义分类 ›</button>
+   <button class="link" @click="selectGroup(4)">备份策略与共享 ›</button>
+   <button class="link" @click="selectGroup(7)">托盘与服务管理 ›</button>
+  </div>
+  <section v-if="advanced&&group===7" class="panel command">
+   <h2><ico name="desktop"></ico>服务管理</h2>
+   <p>当前服务 {{host}}。重启会重新加载调度器和控制台。关闭后需在部署电脑上重新运行 MediaFlow.exe。</p>
+   <div class="flex flex-wrap gap-3">
+    <button :disabled="busy" @click="service('restart')"><ico name="refresh"></ico>重启服务</button>
+    <button class="removeTask" :disabled="busy" @click="service('shutdown')">关闭服务</button>
+   </div>
+  </section>
+ </template>

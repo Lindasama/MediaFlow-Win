@@ -3,6 +3,7 @@ package tmdb
 import (
 	"context"
 	"fmt"
+	"mediaflow/internal/matcher"
 	"strconv"
 	"strings"
 	"time"
@@ -23,7 +24,7 @@ type subject struct {
 
 func (s subject) aliases() []string {
 	var names []string
-	seen := map[string]bool{normalized(s.Chinese): true, normalized(s.Name): true}
+	seen := map[string]bool{matcher.Normalize(s.Chinese): true, matcher.Normalize(s.Name): true}
 	add := func(v any) {
 		if pair, ok := v.(map[string]any); ok {
 			v = pair["v"]
@@ -33,7 +34,7 @@ func (s subject) aliases() []string {
 			return
 		}
 		text = strings.TrimSpace(text)
-		key := normalized(text)
+		key := matcher.Normalize(text)
 		if key != "" && !seen[key] {
 			seen[key] = true
 			names = append(names, text)

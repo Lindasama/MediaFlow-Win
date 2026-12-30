@@ -1,0 +1,31 @@
+ <section class="panel exclusionPanel" v-if="view==='exclusions'">
+  <div class="seasonHeading">
+   <div><h2>已排除文件 <span class="count">{{exclusions.length}}</span></h2>
+    <p class="sub">删除待确认任务或回滚后，扫描会跳过相同路径、相同大小的文件。</p>
+   </div>
+   <button @click="scan" :disabled="busy"><ico name="scan"></ico>查看自动过滤项</button>
+  </div>
+  <div class="scanTools">
+   <input type="search" aria-label="搜索排除记录" placeholder="搜索文件名、目录或原因" v-model="excludeQuery" @input="excludeLimit=60">
+   <select aria-label="筛选排除原因" v-model="excludeKind" @change="excludeLimit=60">
+    <option value="all">全部原因</option><option value="dismissed">已删除任务</option><option value="undone">已回滚</option>
+   </select>
+  </div>
+  <div class="scanSelection">
+   <label><input type="checkbox" :checked="allExcludedSelected" :disabled="!exclusionRows.length" @change="toggleExclusions">全选筛选结果 ({{exclusionRows.length}})</label>
+   <button class="link" :disabled="!restoreMarked.length" @click="restoreMarked=[]">清空选择</button>
+   <button class="primary batchRestore" :disabled="busy||!selectedExclusions.length" @click="chooseRestore(selectedExclusions)">取消排除 ({{selectedExclusions.length}})</button>
+  </div>
+  <div class="exclusionRow" v-for="i in exclusionRows.slice(0,excludeLimit)" :key="i.restore_id">
+   <input type="checkbox" :aria-label="'恢复 '+base(i.path)" :value="i.restore_id" v-model="restoreMarked">
+   <div class="scanBody">
+    <strong>{{base(i.path)}} <span class="muted">{{bytes(i.size)}}</span></strong>
+    <div class="path muted">{{i.path.slice(0,-base(i.path).length)}}</div>
+   </div>
+   <span class="stateChip">{{i.reason}}</span>
+   <button class="link" :disabled="busy" @click="chooseRestore([i])">取消排除</button>
+  </div>
+  <div v-if="!exclusionRows.length" class="empty"><ico name="exclusions"></ico>{{!excludedAt?'正在读取排除记录…':exclusions.length?'没有符合条件的排除记录':'暂无排除记录'}}</div>
+  <button v-if="exclusionRows.length>excludeLimit" @click="excludeLimit+=60">显示更多</button>
+  <p class="sub">特典、片头片尾和小视频可从「查看自动过滤项」单次放行，不改变其他文件的过滤规则。</p>
+ </section>

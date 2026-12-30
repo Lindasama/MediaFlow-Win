@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"mediaflow/internal/database"
+	"mediaflow/internal/matcher"
 	"mediaflow/internal/parser"
 	"strings"
 )
@@ -17,8 +18,8 @@ func globalMatch(items []database.Series, f parser.Filename) (database.Series, b
 		}
 		hit := false
 		for _, name := range append([]string{m.Name, m.Title}, strings.Split(m.Aliases, "\n")...) {
-			n := normalized(name)
-			if n != "" && (n == normalized(f.Title) || n == normalized(f.Alternate)) {
+			n := matcher.Normalize(name)
+			if n != "" && (n == matcher.Normalize(f.Title) || n == matcher.Normalize(f.Alternate)) {
 				hit = true
 				break
 			}

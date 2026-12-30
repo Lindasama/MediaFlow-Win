@@ -189,27 +189,24 @@ func (c *Client) RecheckBroadcast(ctx context.Context, provider string, id, n in
 	return c.SeasonBroadcast(context.WithValue(ctx, refreshBroadcastKey{}, true), provider, id, n)
 }
 
-// SeasonBroadcast shares the scraper's bounded cache. Rechecking does not
-// require a download, artwork or even access to the original video.
-func (c *Client) SeasonBroadcast(ctx context.Context, provider string, id, n int) (Broadcast, error) {
-	if id <= 0 || n <= 0 {
-		return Broadcast{}, errors.New("invalid season")
+func (p tmdbCatalog) Broadcast(ctx context.Context, id, n int) (Broadcast, error) {
+	c := p.client
+	if c.key == "" {
+		return Broadcast{}, errors.New("请配置 TMDB API Key")
 	}
-	if provider == "tmdb" {
-		if c.key == "" {
-			return Broadcast{}, errors.New("请配置 TMDB API Key")
-		}
-		var d details
-		if err := c.request(ctx, fmt.Sprintf("/tv/%d", id), url.Values{"append_to_response": {"credits"}}, &d); err != nil {
-			return Broadcast{}, err
-		}
-		if d.ID != id {
-			return Broadcast{}, errors.New("TMDB detail ID mismatch")
-		}
-		s, err := c.season(ctx, d, n)
-		return s.Broadcast, err
+	var d details
+	if err := c.request(ctx, fmt.Sprintf("/tv/%d", id), url.Values{"append_to_response": {"credits"}}, &d); err != nil {
+		return Broadcast{}, err
 	}
-	items, err := c.animeItems(ctx, provider, "tv", "", id)
+	if d.ID != id {
+		return Broadcast{}, errors.New("TMDB detail ID mismatch")
+	}
+	s, err := c.season(ctx, d, n)
+	return s.Broadcast, err
+}
+func (p animeCatalog) Broadcast(ctx context.Context, id, _ int) (Broadcast, error) {
+	provider, c := p.name, p.client
+	items, err := p.items(ctx, "tv", "", id)
 	if err != nil {
 		return Broadcast{}, err
 	}

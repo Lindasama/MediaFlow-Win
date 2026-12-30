@@ -153,7 +153,7 @@ func (s *Scheduler) Sync(ctx context.Context, progress func(int, int, string), f
 	s.mu.Unlock()
 	if ctx.Err() == nil {
 		if err != nil {
-			s.db.Notify("同步", "error", "qBittorrent 查询失败，请在传输监控中检查连接和映射")
+			s.db.Notify("同步", "error", "qBittorrent 查询失败，请在资源中心检查连接和映射")
 		} else if result.Failed+result.Partial > 0 {
 			s.db.Notify("同步", "warning", fmt.Sprintf("%d 个种子无法读取，%d 个种子部分可用", result.Failed, result.Partial))
 		}

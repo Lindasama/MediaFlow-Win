@@ -1,12 +1,10 @@
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const fs = require('node:fs');
-const path = require('node:path');
 const vm = require('node:vm');
 
-const asset = name => fs.readFileSync(path.join(__dirname, '..', name), 'utf8');
-function consoleState(fetchOverride) {
+const {asset}=require('./assets.cjs');
+function consoleState(fetchOverride, environment={}) {
   let component;
   const vue = { createApp(options) {
     component = options;
@@ -14,7 +12,7 @@ function consoleState(fetchOverride) {
   }};
   const requests = [];
   vm.runInNewContext(asset('app.js'), {
-    Vue: vue, location: { host: 'localhost' }, URLSearchParams, setTimeout, clearTimeout, AbortController,
+    ...environment, Vue: vue, location: { host: 'localhost' }, URLSearchParams, setTimeout, clearTimeout, AbortController,
     fetch: fetchOverride || (async (url, opts) => {
       requests.push({url, body: JSON.parse(opts.body)});
       return {status: 200, ok: true, json: async () => ({bound: 3})};
@@ -502,7 +500,7 @@ test('embedded Vue template renders the console, edition and mapping controls',(
   s.proposal={action:'import',result:{added:4,skipped:1,issues:['锁定测试']}};
   assert.match(render(),/锁定测试/);assert.match(render(),/确认应用/);
   assert.match(render(),/下载目录重绑/);
-  s.view='settings';
+  s.view='settings';s.advanced=true;
   s.cfg={qb_mode:'webui_auto',source_paths:'',qb_mappings:[{remote:'/tv',local:'D:/tv'}]};
   s.group=1;
   assert.match(render(),/多路径映射/);
@@ -514,4 +512,69 @@ test('embedded Vue template renders the console, edition and mapping controls',(
   s.lan.data_allowed=true;s.backupsOpen=true;s.backups=[{id:'demo.mfb',size:10}];
   assert.match(render(),/创建备份/);
   assert.doesNotMatch(render(),/恢复此备份/);
+});
+
+
+test('adaptive polling backs off while idle and preserves active work',()=>{
+ const s=consoleState();
+ s.view='dashboard';
+ assert.equal(s.pollDelay(),8000);
+ s.stats.active=1;
+ assert.equal(s.pollDelay(),2000);
+ s.view='settings';
+ assert.equal(s.pollDelay(),30000);
+ s.data.library_job={running:true};
+ assert.equal(s.pollDelay(),2000);
+ s.offline=true;
+ assert.equal(s.pollDelay(),5000);
+});
+
+test('overview avoids list queries and source configuration loads only on entry or demand',async()=>{
+ const paths=[];
+ const s=consoleState(async url=>{
+  paths.push(url);
+  return {status:200,ok:true,json:async()=>url==='/api/dashboard'?{stats:{},progress:{}}:{mode:'directory',destination:'D:/Media',layout:'merged',targets:{Serial:'D:/Serial'}}};
+ });
+ s.view='dashboard';await s.refresh();
+ assert.deepEqual(paths,['/api/dashboard']);
+ s.view='sources';await s.refresh();await s.refresh();
+ assert.equal(paths.filter(x=>x==='/api/sources').length,1);
+ assert.equal(s.targetRows.length,5);
+ assert.equal(s.targetRows[0].path,'D:/Serial');
+ assert(!s.targetRows.some(x=>x.key==='AMovies'));
+ await s.refresh(true);
+ assert.equal(paths.filter(x=>x==='/api/sources').length,2);
+});
+
+test('basic settings retain advanced draft and unchanged saves bypass service reload',async()=>{
+ const s=consoleState();
+ s.cfg={target_type:'local',organize_rules:[{name:'OVA'}],reserve_gb:5};
+ s.savedDraft=s.draftKey();
+ s.changeMode(true);s.selectGroup(6);
+ s.changeMode(false);assert.equal(s.group,0);
+ assert(!s.fields.some(f=>f[0]==='reserve_gb'));
+ s.changeMode(true);
+ assert(s.fields.some(f=>f[0]==='reserve_gb'));
+ assert.equal(s.cfg.organize_rules[0].name,'OVA');
+ s.save();await s.done;
+ assert.equal(s.requests.length,0);
+});
+
+test('a background tab suspends polling unless it is watching for desktop alerts', () => {
+ const document={hidden:true};
+ const s=consoleState(undefined,{document});
+ s.view='dashboard';
+ s.stats.active=1;
+ assert.equal(s.pollDelay(),0);
+ s.desktopAlerts=true;
+ assert.equal(s.pollDelay(),30000);
+ s.desktopAlerts=false;
+ let count=0;
+ s.poll=()=>count++;
+ s.visibility();
+ assert.equal(count,0);
+ document.hidden=false;
+ s.visibility();
+ assert.equal(count,1);
+ assert.equal(s.pollDelay(),2000);
 });

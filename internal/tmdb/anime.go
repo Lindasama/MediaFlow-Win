@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"mediaflow/internal/matcher"
 	"mediaflow/internal/parser"
 	"net/http"
 	"net/url"
@@ -147,15 +148,19 @@ type anime struct {
 }
 
 func (c *Client) animeItems(ctx context.Context, provider, kind, query string, id int) ([]anime, error) {
-	var fetch func(context.Context, string, string, int) ([]anime, error)
-	switch provider {
-	case "bangumi":
-		fetch = c.bgmItems
-	case "anilist":
-		fetch = c.aniItems
-	default:
-		return nil, errors.New("未知元数据来源")
+
+	p, err := c.catalog(provider)
+	if err != nil {
+		return nil, err
 	}
+	ac, ok := p.(animeCatalog)
+	if !ok {
+		return nil, errors.New("该来源不支持动画条目查询")
+	}
+	return ac.items(ctx, kind, query, id)
+}
+func (p animeCatalog) items(ctx context.Context, kind, query string, id int) ([]anime, error) {
+	fetch := p.fetch
 	if id > 0 {
 		return fetch(ctx, kind, "", id)
 	}
@@ -163,35 +168,37 @@ func (c *Client) animeItems(ctx context.Context, provider, kind, query string, i
 		return fetch(ctx, kind, term, 0)
 	}, func(item anime) int { return item.ID })
 }
-func (c *Client) SearchProvider(ctx context.Context, provider, kind, query string, byID bool) ([]Match, error) {
-	if provider == "tmdb" {
-		if c.key == "" {
-			return nil, errors.New("请先配置 TMDB API Key")
-		}
-		out, err := c.Search(ctx, kind, query, byID)
-		if err == nil && c.bangumiAliases && !byID && (len(out) == 0 || out[0].Warning == "") && !hasTitleMatch(out, query) {
-			extra, aliasErr := c.aliasMatches(ctx, parser.Filename{Title: strings.TrimSpace(query), MediaType: kind})
-			if aliasErr != nil && len(out) == 0 {
-				return nil, aliasErr
-			}
-			if len(extra) > 0 {
-				seen := map[int]bool{}
-				for _, m := range extra {
-					seen[m.ID] = true
-				}
-				for _, m := range out {
-					if !seen[m.ID] {
-						extra = append(extra, m)
-					}
-				}
-				out = extra
-			}
-		}
-		for i := range out {
-			out[i].Provider = provider
-		}
-		return out, err
+func (p tmdbCatalog) Search(ctx context.Context, kind, query string, byID bool) ([]Match, error) {
+	c := p.client
+	if c.key == "" {
+		return nil, errors.New("请先配置 TMDB API Key")
 	}
+	out, err := c.Search(ctx, kind, query, byID)
+	if err == nil && c.bangumiAliases && !byID && (len(out) == 0 || out[0].Warning == "") && !hasTitleMatch(out, query) {
+		extra, aliasErr := c.aliasMatches(ctx, parser.Filename{Title: strings.TrimSpace(query), MediaType: kind})
+		if aliasErr != nil && len(out) == 0 {
+			return nil, aliasErr
+		}
+		if len(extra) > 0 {
+			seen := map[int]bool{}
+			for _, m := range extra {
+				seen[m.ID] = true
+			}
+			for _, m := range out {
+				if !seen[m.ID] {
+					extra = append(extra, m)
+				}
+			}
+			out = extra
+		}
+	}
+	for i := range out {
+		out[i].Provider = "tmdb"
+	}
+	return out, err
+}
+func (p animeCatalog) Search(ctx context.Context, kind, query string, byID bool) ([]Match, error) {
+	provider := p.name
 	query = strings.TrimSpace(query)
 	if query == "" || len(query) > 512 || (kind != "movie" && kind != "tv") {
 		return nil, errors.New("请输入有效的片名或条目编号")
@@ -204,7 +211,7 @@ func (c *Client) SearchProvider(ctx context.Context, provider, kind, query strin
 		}
 		id = int(v)
 	}
-	items, err := c.animeItems(ctx, provider, kind, query, id)
+	items, err := p.items(ctx, kind, query, id)
 	if ctx.Err() != nil {
 		return nil, ctx.Err()
 	}
@@ -218,7 +225,8 @@ func (c *Client) SearchProvider(ctx context.Context, provider, kind, query strin
 	}
 	return manualResults(out, err)
 }
-func (c *Client) resolveAnime(ctx context.Context, provider string, f parser.Filename, id int) (parser.Filename, Metadata, error) {
+func (p animeCatalog) Resolve(ctx context.Context, f parser.Filename, id int) (parser.Filename, Metadata, error) {
+	provider, c := p.name, p.client
 	var m Metadata
 	auto := id == 0
 	if auto {
@@ -230,12 +238,12 @@ func (c *Client) resolveAnime(ctx context.Context, provider string, f parser.Fil
 				query += fmt.Sprintf(" Season %d", f.Season)
 			}
 		}
-		items, err := c.animeItems(ctx, provider, f.MediaType, query, 0)
+		items, err := p.items(ctx, f.MediaType, query, 0)
 		if err != nil {
 			return f, m, err
 		}
-		var best, second float64
-		title := normalized(query)
+		var ranking matcher.Ranking
+		title := matcher.Normalize(query)
 		for _, item := range items {
 			if provider == "anilist" && f.MediaType == "tv" && f.Season == 0 && item.format != "SPECIAL" && item.format != "OVA" && item.format != "TV_SPECIAL" {
 				continue
@@ -243,29 +251,26 @@ func (c *Client) resolveAnime(ctx context.Context, provider string, f parser.Fil
 			if f.Year > 0 && item.Year != f.Year {
 				continue
 			}
-			score := max(similarity(title, normalized(item.Title)), similarity(title, normalized(item.OriginalTitle)))
+			score := max(matcher.Similarity(title, matcher.Normalize(item.Title)), matcher.Similarity(title, matcher.Normalize(item.OriginalTitle)))
 			for _, name := range item.aliases {
-				score = max(score, similarity(title, normalized(name)))
+				score = max(score, matcher.Similarity(title, matcher.Normalize(name)))
 			}
 			// Anime catalogues usually give each season its own ID. A fuzzy
 			// match can differ by just one digit and point to the wrong season.
 			if f.Season > 1 && score != 1 {
 				continue
 			}
-			if score > best {
-				second, best, id = best, score, item.ID
-			} else if item.ID != id {
-				second = max(second, score)
-			}
+			ranking.Consider(item.ID, score)
 		}
-		if best >= minimumConfidence && best-second >= 0.05 {
-			note(ctx, int(best*100+0.5), provider+" 标题或别名唯一匹配")
+		if ranking.Unique() {
+			id = ranking.ID
+			note(ctx, int(ranking.Best*100+0.5), provider+" 标题或别名唯一匹配")
 		}
-		if best < minimumConfidence || best-second < 0.05 {
+		if !ranking.Unique() {
 			return f, m, fmt.Errorf("%w: %s 中未找到唯一匹配的动画", ErrManualReview, provider)
 		}
 	}
-	details, err := c.animeItems(ctx, provider, f.MediaType, "", id)
+	details, err := p.items(ctx, f.MediaType, "", id)
 	if err != nil {
 		return f, m, err
 	}

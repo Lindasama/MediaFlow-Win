@@ -1,0 +1,100 @@
+ <template v-if="['dashboard','queue'].includes(view)">
+  <section v-if="view==='dashboard'" class="stats grid gap-4 md:grid-cols-3">
+   <article v-for="s in cards" :class="['panel','stat',s.theme]" @click="go(s.tab)" tabindex="0" @keydown.enter="go(s.tab)">
+    <div class="flex items-center gap-2"><ico :name="s.icon"></ico>{{s.label}}</div>
+    <div class="metric">{{s.value}}<span>{{s.unit}}</span></div>
+    <svg class="art" viewBox="0 0 118 96" fill="none" stroke="currentColor" stroke-linejoin="round" stroke-width="1.5">
+     <g v-if="s.theme==='mint'">
+      <path d="M14 58L59 35L104 58L59 83Z" fill="currentColor" fill-opacity=".06" stroke-opacity=".35"/>
+      <path d="M14 48L58 25L104 48V60L59 84L14 60Z" fill="#162e2e"/><path d="M14 48L59 72L104 48M59 72V84M20 56L33 63"/>
+      <path d="M59 10V53M45 39L59 53L73 39" stroke-width="3"/>
+     </g>
+     <g v-else-if="s.theme==='gold'">
+      <path d="M21 32L60 12L94 30V68L56 87L21 69Z" fill="#392e20" opacity=".4"/><path d="M21 32L56 50L94 30M56 50V87" opacity=".6"/>
+      <path d="M28 25L66 6L100 24V61L62 80L28 62Z" fill="#30291f"/><path d="M28 25L62 43L100 24M62 43V80M47 15L81 33V45"/>
+      <path d="M44 44V55M44 61V63" stroke-width="3" stroke-linecap="round"/>
+     </g>
+     <g v-else>
+      <g v-for="y in [0,-16,-32]" :transform="'translate(0 '+y+')'">
+       <path d="M19 59L58 39L98 59V69L58 89L19 69Z" fill="#24233b"/>
+       <path d="M19 59L58 79L98 59M58 79V89M26 67L36 72"/>
+       <path d="M19 59L58 39L98 59L58 79Z" fill="currentColor" fill-opacity=".1"/>
+      </g>
+     </g>
+    </svg>
+   </article>
+  </section>
+  <section class="panel transfer">
+   <div class="panelTitle flex items-center justify-between">
+    <h2><ico name="pulse"></ico>实时传输<span class="count">{{live.length}} / 2</span></h2>
+    <div class="speed flex items-center gap-2"><ico name="speed"></ico><strong>{{speed}}</strong> MB/s</div>
+   </div>
+   <div class="idle" v-if="!live.length">
+    <svg class="flow" viewBox="0 0 460 124" fill="none" stroke-linejoin="round" aria-hidden="true">
+     <defs>
+      <linearGradient id="front" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#235957"/><stop offset="1" stop-color="#12292c"/></linearGradient>
+      <linearGradient id="edge"><stop stop-color="#2d7e77"/><stop offset="1" stop-color="#63f5d3"/></linearGradient>
+      <linearGradient id="top" x2="1" y2="1"><stop stop-color="#335857"/><stop offset="1" stop-color="#1c3037"/></linearGradient>
+      <filter id="shine"><feGaussianBlur stdDeviation="6"/></filter>
+     </defs>
+     <g stroke="#345453" stroke-width="1" opacity=".65">
+      <path d="M21 84L81 53L148 86L86 118Z M312 86L375 54L439 86L373 119Z"/>
+      <path d="M32 85L83 59L135 85L84 111Z M324 86L375 60L427 86L375 112Z" fill="#183131"/>
+     </g>
+     <g stroke="url(#edge)" stroke-width="1.4">
+      <path d="M43 79V31L59 22L83 33L88 43L122 60V82L89 100Z" fill="#18383b"/>
+      <path d="M43 31L68 43L74 53L104 68M68 43L83 33"/>
+      <path d="M53 50L65 36L110 57L102 80Z" fill="#284c51"/>
+      <path d="M58 60L75 43L119 65L106 89Z" fill="#356362"/>
+      <path d="M43 79L61 53L117 80L99 106L43 79Z" fill="url(#front)" transform="translate(0 -4)"/>
+      <path d="M99 102L125 87L130 58L117 76Z" fill="#163333"/>
+      <path d="M65 64L81 72M62 69L72 74" stroke-linecap="round"/>
+     </g>
+     <g stroke="#4adbc2">
+      <path d="M142 69H319 M148 55H183L194 45H266L278 55H312 M148 83H183L194 93H266L278 83H312" stroke-dasharray="3 6" opacity=".6"/>
+      <path d="M198 69H260" stroke-width="6" opacity=".5" filter="url(#shine)"/>
+      <g fill="#172f32" stroke-width="2.6" stroke-linecap="round"><path v-for="n in 3" :d="'M'+(200+n*13)+' 62l7 7-7 7'" :opacity="n/3"/></g>
+      <circle cx="181" cy="69" r="2" fill="#63f5d3"/><circle cx="282" cy="69" r="2" fill="#63f5d3"/>
+     </g>
+     <g stroke="#56938c" stroke-width="1.4">
+      <path d="M336 36L375 16L415 36V83L375 104L336 84Z" fill="#192d31"/>
+      <path d="M336 36L375 16L415 36L375 56Z" fill="url(#top)"/>
+      <path d="M375 56L415 36V83L375 104Z" fill="url(#front)"/>
+      <g v-for="n in [0,13,26]" :transform="'translate(0 '+n+')'">
+       <path d="M381 60L409 46V54L381 68Z" fill="#102429"/>
+       <path d="M385 62L395 57"/><circle cx="404" cy="53" r="1.7" fill="#74ffe0" stroke="none"/>
+      </g>
+      <path d="M343 52L367 64M343 59L367 71M343 66L367 78M343 73L367 85" stroke-opacity=".6"/>
+     </g>
+    </svg>
+    <h3>{{data.paused?'队列已暂停':'暂无传输任务'}}</h3>
+    <p v-if="!data.configured">配置整理目标和刮削来源后即可自动整理 <a href="#settings">前往设置 <ico name="arrow"></ico></a></p>
+    <p v-else>{{data.paused?'恢复队列后继续处理等待中的任务':data.qb_mode==='webui_auto'?'正在监控 qBittorrent 已完成任务':data.qb_mode==='webui_preview'?'点击扫描预览，检查 qBittorrent 已完成任务':'等待 qBittorrent 通知或下一次目录扫描'}}</p>
+   </div>
+   <div v-for="p in live" class="running">
+    <div class="flex items-center justify-between gap-4"><strong class="truncate">{{base(p.Target)||'准备传输'}}</strong><span>{{p.Percent.toFixed(1)}}%</span></div>
+    <div v-if="p.Phase||p.Resumed" class="sub">{{p.Phase}} <span v-if="p.Resumed">· 已复用 {{bytes(p.Resumed)}}</span></div>
+    <progress :value="p.Percent" max="100"></progress>
+    <div class="flex flex-wrap gap-4 muted"><span>{{bytes(p.Bytes)}} / {{bytes(p.Total)}}</span><span>{{p.MBps.toFixed(2)}} MB/s</span><span>已用 {{duration(p.Elapsed)}}</span><span>预计剩余 {{duration(p.Remaining)}}</span></div>
+   </div>
+  </section>
+ </template>
+<section v-if="view==='dashboard'" class="overviewGrid">
+ <article class="panel overviewCard">
+  <div class="overviewTitle"><h2><ico name="inbox"></ico>任务概览</h2><a href="#queue">查看队列 <ico name="arrow"></ico></a></div>
+  <div class="queueStrip">
+   <a v-for="s in [['queued','等待中','DETECTED'],['active','处理中','ACTIVE'],['failed','失败','FAILED']]" :key="s[0]" href="#queue" @click="nextFilter=s[2]">
+    <strong :class="{warn:s[0]==='failed'&&stats.failed}">{{stats[s[0]]??'—'}}</strong>{{s[1]}}
+   </a>
+  </div>
+  <div class="overviewFoot"><a href="#review">人工确认 · {{stats.review||0}}</a><a href="#notifications">未读通知 · {{data.unread||0}}</a></div>
+ </article>
+ <article class="panel overviewCard">
+  <div class="overviewTitle"><h2><ico name="nas"></ico>整理路径</h2><a href="#sources">资源中心 <ico name="arrow"></ico></a></div>
+  <div class="routeRows">
+   <div><span>来源</span><strong>{{data.qb_mode==='webui_auto'?'qBittorrent · 自动获取':data.qb_mode==='webui_preview'?'qBittorrent · 手动预览':'目录扫描与本机通知'}}</strong></div>
+   <div><span>刮削</span><strong>{{data.metadata_order?.map(k=>providers[k]).join(' → ')||'未配置'}}</strong></div>
+   <div><span>默认目标</span><strong class="path">{{data.destination||'未设置'}}</strong></div>
+  </div>
+ </article>
+</section>

@@ -1,0 +1,42 @@
+<template v-if="view==='sources'&&sources">
+ <div class="overviewGrid sourcesGrid">
+  <section class="panel overviewCard">
+   <div class="overviewTitle"><h2><ico name="inbox"></ico>下载来源</h2><button class="link" @click="openConfig(0)">编辑目录 ›</button></div>
+   <p class="sub">仅从以下目录读取源文件。这里显示已保存的配置。</p>
+   <div class="sourceItem" v-for="(p,i) in sources.paths" :key="p"><span>目录 {{i+1}}</span><strong class="path">{{p}}</strong></div>
+   <p v-if="!sources.paths?.length" class="hint">请先添加 MediaFlow 可读取的下载目录。</p>
+  </section>
+  <section class="panel overviewCard">
+   <div class="overviewTitle"><h2><ico name="terminal"></ico>任务获取</h2><button class="link" @click="openConfig(1)">配置 qBittorrent ›</button></div>
+   <div class="routeRows">
+    <div><span>获取方式</span><strong>{{sourceMode}}</strong></div>
+    <div v-if="sources.mode!=='webui_preview'"><span>定时扫描</span><strong>每 {{data.scan_minutes}} 分钟</strong></div>
+    <div><span>分类白名单</span><strong>{{sources.categories?.join('、')||'未设置'}}</strong></div>
+    <div><span>无分类下载</span><strong>{{sources.anime_downloads?'接收':'关闭'}}</strong></div>
+   </div>
+   <template v-if="sources.mode?.startsWith('webui')">
+    <div v-for="m in sources.mappings" :key="m.remote" class="sourceItem"><span class="path">{{m.remote}}</span><strong class="path">→ {{m.local}}</strong></div>
+    <div v-if="!sources.mappings?.length&&sources.remote_root" class="sourceItem"><span class="path">{{sources.remote_root}}</span><strong class="path">→ {{sources.paths?.[0]}}</strong></div>
+   </template>
+  </section>
+ </div>
+ <section class="panel overviewCard targetSummary">
+  <div class="overviewTitle"><h2><ico name="nas"></ico>媒体库目标</h2><button class="link" @click="openConfig(6)">分类与规则 ›</button></div>
+  <p class="sub">默认根目录　<span class="path">{{sources.destination||'未设置'}}</span>　·　{{sources.rule_count}} 条整理规则</p>
+  <div v-if="targetRows.length" class="sourceTargets">
+   <div class="sourceItem" v-for="r in targetRows" :key="r.key"><span>{{r.label}} <small v-if="r.custom">独立路径</small></span><strong class="path">{{r.path||'未设置'}}</strong></div>
+  </div>
+  <p class="sub" v-else>当前使用旧版电影和剧集布局。</p>
+  <p class="sub">分类子目录会自动追加到根目录。扫描预览可核对具体路径和文件冲突。</p>
+ </section>
+</template>
+ <section v-if="scanPage&&data.qb_mode?.startsWith('webui')&&data.qb_poll" class="panel syncStatus">
+  <strong>qBittorrent · {{data.qb_mode==='webui_auto'?'每 '+data.scan_minutes+' 分钟自动获取':'仅手动预览'}}</strong>
+  <button :disabled="busy||data.qb_poll.running" @click="scanAction('scan',true)">全量复查</button>
+  <span v-if="data.qb_poll.loaded||data.qb_poll.cached">重新查询 {{data.qb_poll.loaded}} · 复用清单 {{data.qb_poll.cached}}</span>
+  <details v-if="data.qb_poll.mappings"><summary>目录匹配结果</summary><div class="path" v-for="(n,rule) in data.qb_poll.mappings">{{rule}} · {{n}} 个种子</div></details>
+  <span v-if="data.qb_poll.running">正在查询下载器…</span>
+  <span v-else-if="data.qb_poll.error" class="errorText">{{data.qb_poll.error}}</span>
+  <span v-else-if="data.qb_poll.time&&!data.qb_poll.time.startsWith('0001')">{{date(data.qb_poll.time)}} · 已完成 {{data.qb_poll.total}} 个种子 · 符合条件 {{data.qb_poll.eligible}} 个 · 可读视频 {{data.qb_poll.videos}} 个</span>
+  <details v-if="data.qb_poll.failed||data.qb_poll.partial"><summary>{{data.qb_poll.failed}} 个种子无法读取，{{data.qb_poll.partial}} 个种子仅部分文件可用</summary><div class="path" v-for="warning in data.qb_poll.warnings" style="white-space:pre-wrap">{{warning}}</div></details>
+ </section>

@@ -1,0 +1,46 @@
+ <template v-if="view==='health'">
+  <section class="panel seasonTools ops">
+   <div class="seasonHeading">
+    <div><h2>只读体检 <span class="count">{{health.running?'检查中':health.report?'已完成':'按需运行'}}</span></h2>
+     <p class="sub path">{{data.destination||'请先配置媒体库目录'}}</p>
+    </div>
+    <button :class="{primary:!health.running}" :disabled="busy||!data.destination||(!health.running&&libraryJob.running)" @click="checkLibrary">{{health.running?'取消体检':'开始体检'}}</button>
+   </div>
+   <p class="sub">体检只读。缺失项可在下方核对后修复。传输中的文件可能暂时出现在报告里。 <a href="#settings" @click="changeMode(true);group=0">自动修复{{data.auto_repair?'已开':'已关'}} ›</a></p>
+   <p v-if="health.running">正在读取媒体库 · 已扫描 {{health.current}} 个文件</p>
+   <p v-if="health.error" class="errorText">{{health.error}}</p>
+   <div v-if="health.report" class="opsStats">
+    <div v-for="pair in [['扫描文件',health.report.scanned],['清单文件',health.report.managed],['需核对',health.report.issues],['剩余空间',health.report.available!=null?bytes(health.report.available):'未知']]">
+     <span class="sub">{{pair[0]}}</span><strong>{{pair[1]}}</strong>
+    </div>
+   </div>
+  </section>
+  <section class="panel seasonTools ops" v-if="health.report">
+   <div class="seasonHeading"><h2>核对清单</h2><span class="sub">{{date(health.report.at)}} · 最多展示前 1000 项</span></div>
+   <div class="seasonTabs"><button :class="{active:!healthKind}" @click="healthKind=''">全部</button><button v-for="(n,k) in health.report.counts" :class="{active:healthKind===k}" @click="healthKind=k;healthLimit=60">{{k}} {{n}}</button></div>
+   <template v-if="repairRows.length">
+    <div class="repairSummary">
+     <div><h3>文件缺失 · {{repairRows.length}} 条入库记录</h3><p class="sub">同一记录的缺失文件一起修复。共享封面只列一次。清除记录仅适用于主视频缺失的项目。</p></div>
+     <div class="libraryButtons">
+      <button @click="repairMarked=repairSelection.length===repairRows.length?[]:repairRows.map(r=>r.id)">{{repairSelection.length===repairRows.length?'取消全选':'全选缺失项'}}</button>
+      <button :disabled="libraryBusy||!repairSelection.some(r=>r.video)" @click="planLibrary({action:'clear',ids:repairSelection.filter(r=>r.video).map(r=>r.id)})">清除失效记录 ({{repairSelection.filter(r=>r.video).length}})</button>
+      <button class="primary" :disabled="libraryBusy" @click="planLibrary({action:'repair',ids:(repairSelection.length?repairSelection:repairRows).map(r=>r.id)})">{{repairSelection.length?'修复所选':health.report.issues>health.report.items.length?'修复报告内缺失项':'一键修复全部'}} ({{repairSelection.length||repairRows.length}})</button>
+     </div>
+    </div>
+    <article class="repairRow" v-for="row in repairRows.slice(0,healthLimit)" :key="row.id">
+     <input type="checkbox" :value="row.id" v-model="repairMarked" :aria-label="'选择记录 '+row.id">
+     <div><strong class="warn">#{{row.id}} · {{row.video?'视频缺失':'配套文件缺失'}}</strong>
+      <div class="path" v-for="p in row.paths" :key="p">{{p}}</div>
+     </div>
+     <div class="libraryButtons">
+      <button class="link" :disabled="libraryBusy" @click="planLibrary({action:'repair',ids:[row.id]})">修复</button>
+      <button class="link removeTask" v-if="row.video" :disabled="libraryBusy" @click="planLibrary({action:'clear',ids:[row.id]})">清除记录</button>
+     </div>
+    </article>
+   </template>
+   <article v-for="f in otherFindings.slice(0,healthLimit)" class="opRow"><strong class="warn">{{f.kind}}</strong><div><div class="path">{{f.path}}</div><small class="sub">{{f.advice}}</small></div></article>
+   <p v-if="!health.report.issues" class="accepted">本次未发现清单或文件异常。</p>
+   <p v-else-if="!findings.length" class="sub">此类问题位于前 1000 条以外。</p>
+   <button v-if="Math.max(repairRows.length,otherFindings.length)>healthLimit" @click="healthLimit+=60">显示更多</button>
+  </section>
+ </template>

@@ -1,0 +1,66 @@
+ <section v-if="['queue','review','history'].includes(view)" :class="['panel','records',{'review':view==='review'}]">
+  <div class="tools flex items-center gap-4 flex-wrap">
+   <h2>{{tableTitle}}<span class="count">{{total}}</span></h2>
+   <div class="filters flex" v-if="view!=='review'">
+    <button v-for="f in filters" :class="{picked:status===f[0]}" @click="filter(f[0])">{{f[1]}}</button>
+   </div>
+   <div class="search flex items-center gap-2"><ico name="search"></ico><input aria-label="搜索文件" placeholder="搜索文件名" v-model="keyword" @input="debounce"></div>
+   <div class="reviewTools" v-if="view==='review'">
+    <button class="removeTask" @click="dismiss(chosen)" :disabled="busy||!chosen.length">删除所选</button>
+    <button @click="recognize" :disabled="busy||!chosen.length"><ico name="refresh"></ico>重新识别</button>
+    <button class="primary" @click="openBind" :disabled="busy||!chosen.length"><ico name="link"></ico>匹配条目 ({{chosen.length}})</button>
+   </div>
+  </div>
+  <p v-if="view==='review'" class="hint">选择同一部剧同一季的文件，绑定前可核对每个文件的目标集号。缺集会保留原编号间隔。</p>
+  <div class="tablewrap">
+   <table>
+    <thead><tr>
+     <th v-if="view==='review'" class="check"><input aria-label="选择当页" type="checkbox" :checked="all" @change="selectPage"></th>
+     <th class="fileCol">{{view==='history'?'源文件路径':'文件名称'}}</th>
+     <th v-if="view==='history'" class="targetCol">媒体库目标路径</th>
+     <th v-if="view==='review'" class="reasonCol">待确认原因</th>
+     <th v-if="view==='queue'" class="sizeCol">文件大小</th>
+     <th class="statusCol">状态</th><th class="timeCol">更新时间</th>
+     <th class="right"><div v-if="view==='review'" class="reviewActions"><span>顺序</span>操作</div><template v-else>操作</template></th>
+    </tr></thead>
+    <tbody>
+     <tr v-for="r in rows" :key="r.id" :class="{chosen:chosen.includes(r.id)}">
+      <td class="check" v-if="view==='review'"><input type="checkbox" :aria-label="'选择 '+base(r.source_path)" v-model="chosen" :value="r.id"></td>
+      <td class="fileCol"><div class="flex gap-3 items-center">
+       <div class="fileIcon"><ico name="film"></ico><img v-if="view==='history'&&r.status==='COMPLETED'&&r.target_path" loading="lazy" :src="'/api/records/'+r.id+'/poster'" alt="" @error="$event.target.hidden=true"></div>
+       <div class="min-w-0"><div class="filename" :title="r.source_path">{{view==='history'?r.source_path:base(r.source_path)}}</div>
+       <div class="sub" v-if="view==='review'" :title="r.source_path">{{r.source_path.slice(0,-base(r.source_path).length)}}</div>
+       <div class="sub" v-if="view==='history'">{{(r.title||'未匹配')+' · '+bytes(r.file_size)}}</div>
+       <div v-if="r.metadata_id" class="sub">{{providers[r.provider]}} #{{r.metadata_id}}</div>
+       <div v-if="r.error_msg&&view!=='review'" :class="r.status==='COMPLETED'?'sub':'errorText'">{{r.error_msg}}</div></div>
+      </div></td>
+      <td v-if="view==='history'" class="path">{{r.target_path||'—'}}</td>
+      <td v-if="view==='review'" class="path muted">{{r.error_msg||'需要手动绑定'}}</td>
+      <td v-if="view==='queue'" class="mono">{{bytes(r.file_size)}}</td>
+      <td><span :class="['tag',r.status]">{{label(r)}}</span><div class="sub" v-if="retryAt(r)">{{retryAt(r)}} 重试</div></td>
+      <td class="muted mono">{{date(r.updated_at)}}</td>
+      <td class="right">
+       <div v-if="view==='review'" class="reviewActions">
+        <span class="mono">{{chosen.includes(r.id)?chosen.indexOf(r.id)+1:'—'}}</span>
+        <div>
+         <button v-if="r.status==='MANUAL_REVIEW'&&r.title&&r.metadata_id&&!r.target_path" class="link" :disabled="busy" @click="retry(r)">按原绑定重试</button>
+         <button class="link removeTask" :disabled="busy" @click="dismiss([r.id])">删除任务</button>
+        </div>
+       </div>
+       <button v-else-if="r.status==='FAILED'" class="link" @click="retry(r)" :disabled="busy">重试</button>
+       <div v-else-if="r.status==='COMPLETED'" class="historyUndo">
+        <button class="link" :disabled="!r.can_undo||libraryBusy" @click="undo=r" :title="r.can_undo?'回滚此记录':'缺少入库清单，无法安全回滚'"><ico name="undo"></ico>回滚</button>
+        <button class="link" v-if="r.media_type==='tv'&&r.can_undo&&r.metadata_id" :disabled="libraryBusy" @click="planWork(r)">批量回滚</button>
+       </div>
+       <a v-else-if="r.status==='MANUAL_REVIEW'" href="#review">去确认</a>
+       <span v-else class="muted">—</span>
+      </td>
+     </tr>
+    </tbody>
+   </table>
+  </div>
+  <div class="empty" v-if="!rows.length"><ico :name="keyword?'search':view==='review'?'check':'inbox'"></ico>{{keyword||status?'没有符合条件的记录':view==='queue'?'队列为空':view==='review'?'没有待确认的文件':'暂无整理记录'}}</div>
+  <div class="pager flex items-center justify-end gap-3" v-if="total>20"><button @click="changePage(-1)" :disabled="page<=1">上一页</button>{{page}} / {{Math.ceil(total/20)}}<button @click="changePage(1)" :disabled="page*20>=total">下一页</button></div>
+ </section>
+
+ <p class="hint" v-if="data.pending_art&&['dashboard','queue','history'].includes(view)">有 {{data.pending_art}} 条记录等待后台补图，视频已入库。</p>
