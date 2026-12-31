@@ -2,7 +2,6 @@ package deploy
 
 import (
 	"context"
-	_ "embed"
 	"errors"
 	"fmt"
 	"log"
@@ -40,11 +39,6 @@ func lowIntegrity() (bool, error) {
 	const mediumRID = 0x2000
 	return sid.SubAuthority(uint32(sid.SubAuthorityCount()-1)) < mediumRID, nil
 }
-
-// Transparent PNG rendered from the MediaFlow mark in web/index.html.
-//
-//go:embed mediaflow.png
-var trayLogo []byte
 
 func mediaIcon() (uintptr, error) {
 	if len(trayLogo) == 0 {

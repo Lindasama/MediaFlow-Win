@@ -1,30 +1,48 @@
 ![MediaFlow-Win · Windows 影视与番剧自动整理工具](docs/images/cover.svg)
 
 <p align="center">
-  <strong><a href="https://github.com/Lindasama/MediaFlow-Win/releases/download/v1.8.0/MediaFlow-Win-v1.8.0-windows-amd64.zip">下载 v1.8.0 · Windows x64 便携版</a></strong>
- 　·　<a href="https://github.com/Lindasama/MediaFlow-Win/releases/tag/v1.8.0">更新说明</a>
+  <strong><a href="https://github.com/Lindasama/MediaFlow-Win/releases/download/v1.8.1/MediaFlow-Win-v1.8.1-windows-amd64.zip">下载 v1.8.1 · Windows x64 便携版</a></strong>
+ 　·　<a href="https://github.com/Lindasama/MediaFlow-Win/releases/tag/v1.8.1">更新说明</a>
  　·　<a href="docs/guide.md">使用指南</a>
  　·　<a href="https://github.com/Lindasama/MediaFlow-Win/issues">反馈问题</a>
 </p>
 
 **MediaFlow-Win** 将 qBittorrent 已完成的下载或指定目录里的视频整理到本地磁盘和 NAS。它识别片名、季集与特别篇，复制视频和外挂字幕，生成 Emby 可读取的 NFO、海报和背景图。**下载源保持只读，可以继续做种。**
 
-![v1.8.0 仪表盘，显示入库统计、实时传输、任务概览与整理路径](docs/images/dashboard.png)
+**v1.8.1** 新增[追番海报墙](#追番海报墙)和 [Emby 路径检查与补发](#emby-路径检查与补发)。登录页、控制台标签页和 Windows 托盘使用同一枚项目图标。
 
-*以下界面均来自 v1.8.0 控制台。片名、路径、任务、速度和诊断结果使用演示数据。*
+![追番管理中的海报墙、放送日历和收集进度](docs/images/seasons.png)
+
+*截图来自 v1.8.1 控制台。片名、封面、路径、任务和诊断结果均为演示数据。*
 
 ## 快速开始
 
-1. **解压运行**　下载 [Windows x64 压缩包](https://github.com/Lindasama/MediaFlow-Win/releases/download/v1.8.0/MediaFlow-Win-v1.8.0-windows-amd64.zip)，解压到下载源和媒体库以外的可写目录，双击 `MediaFlow.exe`。无需另装 Go、数据库或 Web 服务。
+1. **解压运行**　下载 [Windows x64 压缩包](https://github.com/Lindasama/MediaFlow-Win/releases/download/v1.8.1/MediaFlow-Win-v1.8.1-windows-amd64.zip)，解压到下载源和媒体库以外的可写目录，双击 `MediaFlow.exe`。无需另装 Go、数据库或 Web 服务。
 2. **打开控制台**　在运行程序的电脑上访问 [http://127.0.0.1:8080/](http://127.0.0.1:8080/)。在「系统设置 → 基础设置 → 目录与扫描」填写下载源和媒体库目录。
 3. **选择数据源**　在「元数据与解析」设置首选来源。可切换到「高级设置」调整备用来源。TMDB 需要 API Key，动画也可使用 Bangumi 或 AniList。
 4. **先预演一集**　在「仪表盘 → 扫描预览」勾选文件，点击「详细预演」，核对匹配结果、目标路径和预计写入量，再点「所选入队」。
 
 > **升级已有版本**　先关闭旧服务并备份整个程序目录。保留 `config.json`、`data` 目录和原数据库，替换 `MediaFlow.exe` 后启动。较早版本用户请先阅读[存储迁移说明](docs/guide.md#升级到混合存储)。
 
-## v1.8.0 控制台
+## 追番海报墙
+
+打开「媒体库 → 追番管理」，按连载目录、缺集、多版本或待处理状态筛选。每张海报都显示收集进度和当前版本。点击海报查看分集路径、复查本季、修复缺失文件或修正绑定。习惯展开查看多季时可切换到列表，浏览器会记住选择。
+
+海报直接读取整理目录中的 `poster.jpg`。缺图时显示片名，打开页面无需连接刮削服务。
+
+## Emby 路径检查与补发
+
+1. 在「系统设置 → Emby」填写服务地址和 API Key，点击「检查连接与路径」。检查不会保存设置或触发扫描。
+2. 确认使用的分类显示「可读取」后保存。「未匹配」时核对媒体库路径和映射，「无法读取」时检查 NAS 在线状态和 Emby 运行账户的访问权限。
+3. 整理完成后，MediaFlow 会合并同一作品的刷新请求。Emby 接受请求后还需建立索引。几分钟后仍未看到视频，可在「整理历史」对该文件点击「刷新 Emby」，再到「通知中心」查看提交结果。
+
+![Emby 路径检查，展示各个分类的路径和读取状态](docs/images/emby.png)
+
+## 控制台
 
 从仪表盘可以查看传输进度，点击「失败」只看失败任务。「整理任务」集中处理队列、人工确认和排除记录。「媒体库」集中查看追番、版本和体检结果。原有页面书签仍可使用。
+
+![v1.8.1 仪表盘中的入库统计、实时传输、任务概览与整理路径](docs/images/dashboard.png)
 
 ![整理任务中的队列、筛选与人工确认入口](docs/images/queue.png)
 
@@ -61,7 +79,7 @@
 
 完结归档与蓝光洗版可分别开启。完结且正片收齐后，连载版本从 `Serial` 归档到 `WEBrip`。蓝光版存入 `BDrip`，开启洗版后可在「版本管理」查看或恢复暂存的旧版。
 
-![放送日历、qBittorrent 下载进度和分季收集情况](docs/images/seasons.png)
+![分季详情中的缺集、版本与复查操作](docs/images/season-detail.png)
 
 ### Windows 托盘与维护
 
@@ -104,4 +122,4 @@ $env:CGO_ENABLED = "0"
 go build -trimpath -ldflags="-s -w -H windowsgui" -o MediaFlow.exe ./cmd
 ```
 
-[构建与测试](docs/guide.md#windows-构建) · [HTTP 接口](docs/guide.md#http-接口) · [传输与文件校验](docs/guide.md#本地与-smb-传输) · [SHA-256 校验文件](https://github.com/Lindasama/MediaFlow-Win/releases/download/v1.8.0/MediaFlow-Win-v1.8.0-windows-amd64.zip.sha256)
+[构建与测试](docs/guide.md#windows-构建) · [HTTP 接口](docs/guide.md#http-接口) · [传输与文件校验](docs/guide.md#本地与-smb-传输) · [SHA-256 校验文件](https://github.com/Lindasama/MediaFlow-Win/releases/download/v1.8.1/MediaFlow-Win-v1.8.1-windows-amd64.zip.sha256)

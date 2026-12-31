@@ -1,5 +1,6 @@
 'use strict';
 const icons = {
+ rows:'M4 5h16M4 12h16M4 19h16',
  exclusions:'M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0 M5.6 5.6l12.8 12.8',
  health:'M3 12h5l3-8 4 16 3-8h3 M4 7V4h3 M17 20h3v-3',
  bell:'M5 10a7 7 0 1 1 14 0v4l2 3H3l2-3z M10 20a2 2 0 0 0 4 0',

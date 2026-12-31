@@ -211,6 +211,33 @@ func cleanEmpty(start, lib string, protected os.FileInfo) (err error) {
 	return err
 }
 
+// RefreshVideo accepts only a current, published video. Never accept a
+// client-provided filesystem path or a record for an archived edition.
+func (e *Engine) RefreshVideo(ctx context.Context, db *database.Store, id int64) (string, error) {
+	r, err := db.Record(ctx, id)
+	if err != nil {
+		return "", err
+	}
+	if r.Status != database.Completed || !r.Undo {
+		return "", errors.New("仅支持有入库清单的有效视频")
+	}
+	if _, err = e.library(r); err != nil {
+		return "", err
+	}
+	path, err := parser.ReadPath(r.Target)
+	if err != nil {
+		return "", fmt.Errorf("无法读取目标视频：%w", err)
+	}
+	info, err := os.Stat(path)
+	if err != nil {
+		return "", err
+	}
+	if !info.Mode().IsRegular() || info.Size() != r.Size {
+		return "", errors.New("目标视频与入库记录不符，请先执行媒体库体检")
+	}
+	return r.Target, nil
+}
+
 func (e *Engine) Poster(ctx context.Context, db *database.Store, id int64) (*os.File, error) {
 	r, err := db.Record(ctx, id)
 	if err != nil {

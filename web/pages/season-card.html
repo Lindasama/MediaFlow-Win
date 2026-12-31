@@ -1,0 +1,39 @@
+   <article class="panel seasonCard">
+    <button v-if="seasonLayout==='wall'" class="wallClose" aria-label="关闭详情" @click="closeSeason"><ico name="x"></ico></button>
+    <div class="seasonHeading">
+     <div><div class="seasonMeta">{{providers[s.provider]}} #{{s.id}}　·　S{{String(s.season).padStart(2,'0')}}</div><h2>{{s.title}}</h2></div>
+     <span class="stateChip" :class="{complete:s.broadcast==='已完结',problem:s.state==='issue'}">{{s.broadcast}}</span>
+    </div>
+    <div class="seasonNumbers"><span>已收 <strong>{{s.collected}}</strong> / {{s.expected||'未知'}} 集</span><span>{{Object.entries(s.folders).map(([name,n])=>name+' '+n).join('　')}}</span></div>
+    <div class="seasonBar" :class="{unknown:!s.expected}"><i :style="{width:s.expected?Math.min(100,100*s.collected/s.expected)+'%':'0%'}"></i></div>
+    <div class="seasonNotes">
+     <div v-if="s.aired" class="accepted">已播至 E{{s.aired}}{{s.caught_up?' · 已追平':''}}</div>
+     <div v-if="s.pending?.length" class="muted">待播或尚未确认　{{episodeRanges(s.pending)}}</div>
+     <div v-for="d in waitingEpisodes(s)" class="sub">E{{d.episode}} · {{(100*d.progress).toFixed(1)}}% · {{downloadState(d)}}</div>
+     <div v-if="notRequested(s).length" class="warn missingEpisodes"><span>{{s.expected?'缺集':'已收范围内缺集'}}　{{episodeRanges(notRequested(s))}}</span><button class="link" @click="copyMissing(s)">复制首个缺集搜索词</button></div>
+     <div v-if="s.duplicates.length" class="warn">多版本　{{episodeRanges(s.duplicates)}}</div>
+     <div :class="s.state==='issue'?'errorText':'muted'">{{s.reason}}</div>
+     <details v-if="s.issue"><summary>查看复查问题</summary><div class="path errorText">{{s.issue}}</div></details>
+     <div class="warn" v-if="s.repair_ids?.length">{{s.lost_videos?.length||0}} 个视频缺失，另有 {{s.repair_ids.length-(s.lost_videos?.length||0)}} 条记录缺少配套文件</div>
+     <button class="link" @click="prepareRebind(s)" :disabled="libraryBusy">修正本季绑定与集号 ›</button>
+     <div v-if="rebind&&seasonKey(rebind)===seasonKey(s)" class="mfRebind">
+      <label>新来源<select v-model="rebind.next_provider"><option v-for="(name,k) in providers" :value="k">{{name}}</option></select></label>
+      <label>作品 ID<input type="number" min="1" v-model.number="rebind.next_id"></label>
+      <label>目标季<input type="number" min="1" v-model.number="rebind.next_season"></label>
+      <label>集数偏移<input type="number" v-model.number="rebind.offset"></label>
+      <button :disabled="libraryBusy" @click="rebind=null">取消</button><button :disabled="libraryBusy" @click="planLibrary({...rebind})">预览新路径</button>
+     </div>
+     <details><summary>查看分集路径</summary>
+      <div class="episodePaths"><div class="path" v-for="e in s.episodes" :key="e.path"><b>E{{e.number}} · {{e.folder}}</b> <span class="warn" v-if="e.damaged">{{e.lost?'视频缺失':'配套文件缺失'}}</span> {{e.path}}</div></div>
+     </details>
+    </div>
+    <footer>
+     <span>{{s.checked_at?'上次复查 '+date(s.checked_at):'尚未复查'}}</span>
+     <div class="libraryButtons">
+      <button v-if="s.repair_ids?.length" class="primary" :disabled="libraryBusy" @click="planLibrary({action:'repair',ids:s.repair_ids})">修复缺失</button>
+      <button v-if="s.lost_videos?.length" :disabled="libraryBusy" @click="planLibrary({action:'clear',ids:s.lost_videos})">清除失效记录</button>
+      <button class="removeTask" @click="planWork(s)" :disabled="libraryBusy">整季回滚</button>
+      <button @click="recheck(s)" :disabled="libraryBusy"><ico name="refresh"></ico>{{checking===seasonKey(s)?'复查中…':'复查本季'}}</button>
+     </div>
+    </footer>
+   </article>

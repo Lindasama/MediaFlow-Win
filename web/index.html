@@ -4,11 +4,13 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="theme-color" content="#101317">
-<title>MediaFlow v1.8.0 · 媒体整理控制台</title>
+<title>MediaFlow v1.8.1 · 媒体整理控制台</title>
+<link rel="icon" type="image/png" href="/favicon.png">
 <link rel="stylesheet" href="/tailwind.css">
 <link rel="stylesheet" href="/style.css">
 <link rel="stylesheet" href="/styles/responsive.css">
 <link rel="stylesheet" href="/styles/workspace.css">
+<link rel="stylesheet" href="/styles/library.css">
 <script defer src="/vue.js"></script>
 <script defer src="/services/api.js"></script>
 <script defer src="/components/icons.js"></script>
@@ -27,7 +29,7 @@
 <div id="app" v-cloak>
 <aside>
  <a href="#dashboard" class="brand flex items-center gap-3"><svg width="34" height="36" viewBox="0 0 36 36" fill="none"><path d="M2 6Q2 2 6 4L28 16Q32 18 28 20L6 32Q2 34 2 30L2 23L12 18L2 13Z" fill="#4de4cb"/><path d="M12 6Q12 2 16 4L34 15Q37 18 34 21L16 32Q12 34 12 30V25L24 18L12 11Z" fill="#19a79e"/><path d="M2 13V6Q2 2 6 4L28 16L21 20Z" fill="#76f4dc"/></svg>MediaFlow</a>
-  <div class="eyebrow">工作空间 · v1.8.0</div>
+  <div class="eyebrow">工作空间 · v1.8.1</div>
  <side-menu :current="current.key" :review="stats.review" :unread="data.unread"></side-menu>
  <div class="asidefoot">
   <div class="services"><div class="eyebrow">服务配置</div>

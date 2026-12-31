@@ -78,6 +78,13 @@ func New(dir string, c config.Config, db *database.Store, q *scheduler.Scheduler
 		}
 	}
 	m := a.mux
+	for _, path := range []string{"GET /favicon.png", "GET /favicon.ico"} {
+		m.HandleFunc(path, func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Content-Type", "image/png")
+			w.Header().Set("Cache-Control", "public, max-age=86400")
+			http.ServeContent(w, r, "favicon.png", time.Time{}, bytes.NewReader(deploy.LogoPNG()))
+		})
+	}
 	for _, route := range []string{"GET /api/admin/status", "GET /api/admin/diagnostics", "POST /api/admin/revoke", "POST /api/admin/startup", "GET /api/admin/update", "POST /api/admin/install"} {
 		m.HandleFunc(route, a.admin)
 	}
@@ -105,6 +112,8 @@ func New(dir string, c config.Config, db *database.Store, q *scheduler.Scheduler
 	m.HandleFunc("GET /api/editions", a.editions)
 	m.HandleFunc("POST /api/editions/{id}", a.changeEdition)
 	m.HandleFunc("GET /api/records/{id}/poster", a.poster)
+	m.HandleFunc("POST /api/records/{id}/emby", a.refreshEmby)
+	m.HandleFunc("POST /api/emby/check", a.checkEmby)
 	m.HandleFunc("POST /api/records/{id}/undo", a.undo)
 	m.HandleFunc("POST /api/records/{id}/retry", a.retry)
 	m.HandleFunc("POST /api/queue", a.pause)

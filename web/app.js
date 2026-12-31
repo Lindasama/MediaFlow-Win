@@ -13,6 +13,7 @@ const app=Vue.createApp({
   groups,providers,states,view:'queue',host:location.host,data:{progress:{}},stats:{},offline:false,refreshError:'',
   lan:{},serviceState:'',serial:0,busy:false,toast:null,routeVersion:0,poller:null,nextFilter:'',mountedUI:false
  },...pages.map(page=>page.state())),
+ watch:{embyDraft(){this.embyReport=null}},
  computed:{
   ...Object.assign({},...pages.map(page=>page.computed)),
   current(){return sectionFor(this.view)||navigation[0]},
@@ -45,7 +46,7 @@ const app=Vue.createApp({
    this.view=sectionFor(key)?key:'dashboard';
    clearTimeout(this.typing);
    const version=++this.routeVersion;
-   this.sources=null;this.savedDraft='';
+   this.sources=null;this.savedDraft='';this.seasonSelection='';this.embyReport=null;
    if(this.view!=='settings'){this.cfg=null;this.proxyDraft=proxyDraft({});this.newPassword=this.repeatPassword=''}
    this.seasonsAt=0;this.seasonLimit=24;
    this.edit=null;this.editionLimit=24;this.customMap=false;this.drafts=[];

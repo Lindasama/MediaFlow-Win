@@ -25,7 +25,7 @@ func TestCollectionProgress(t *testing.T) {
 		t.Fatal(s)
 	}
 	c.Losses = map[int64]bool{8: true}
-	if s = Describe(k, entries, c, true, false, nil); s.State != "missing" || len(s.RepairIDs) != 1 || s.Missing[0] != 1 {
+	if s = Describe(k, entries, c, true, false, nil); s.State != "missing" || len(s.RepairIDs) != 1 || s.Missing[0] != 1 || s.PosterID != 9 {
 		t.Fatal(s)
 	}
 }

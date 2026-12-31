@@ -24,6 +24,7 @@ const DebounceWindow = 8 * time.Second
 
 type Client struct {
 	targets                       map[string]string
+	layout                        string
 	OnBatch                       func(int, error)
 	endpoint, token, root, prefix string
 	http                          *http.Client
@@ -62,30 +63,33 @@ func New(cfg config.Config) (*Client, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &Client{targets: targets, endpoint: base + "/Library/Media/Updated", token: cfg.EmbyKey, root: root, prefix: prefix,
+	return &Client{targets: targets, layout: cfg.Layout, endpoint: base + "/Library/Media/Updated", token: strings.TrimSpace(cfg.EmbyKey), root: root, prefix: prefix,
 		http:    &http.Client{Timeout: 5 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }},
 		pending: make(map[string]string), wake: make(chan struct{}, 1), window: DebounceWindow}, nil
 }
 
-// Enqueue accepts Result.Library, the movie directory or the show's parent
-// directory above all seasons. Never send a whole-library update.
-func (c *Client) Enqueue(library string) error {
+func (c *Client) mappedPath(library string) (string, error) {
 	path, err := parser.Absolute(library)
 	if err != nil {
-		return err
+		return "", err
 	}
 	root, prefix := c.root, c.prefix
 	for _, p := range c.targets {
-		if !strings.EqualFold(p, c.root) && parser.Within(p, path) {
+		if !strings.EqualFold(p, c.root) && parser.Within(p, path) && (!parser.Within(root, path) || len(p) > len(root)) {
 			root, prefix = p, p
-			break
 		}
 	}
 	rel, err := filepath.Rel(root, path)
 	if err != nil || rel == "." || !filepath.IsLocal(rel) {
-		return errors.New("Emby update outside media library")
+		return "", errors.New("Emby 刷新路径超出当前媒体库范围")
 	}
-	mapped, err := parser.Absolute(filepath.Join(prefix, rel))
+	return parser.Absolute(filepath.Join(prefix, rel))
+}
+
+// Enqueue accepts a work directory after publication or a verified video for
+// an explicit retry. The caller never supplies an entire library root.
+func (c *Client) Enqueue(library string) error {
+	mapped, err := c.mappedPath(library)
 	if err != nil {
 		return err
 	}
@@ -109,7 +113,7 @@ func (c *Client) Enqueue(library string) error {
 type update struct{ Path, UpdateType string }
 type batch struct{ Updates []update }
 
-func (c *Client) send(ctx context.Context, paths []string) (retry bool, err error) {
+func (c *Client) post(ctx context.Context, paths []string) (retry bool, err error) {
 	body := batch{Updates: make([]update, 0, len(paths))}
 	for _, p := range paths {
 		body.Updates = append(body.Updates, update{Path: p, UpdateType: "Created"})
@@ -126,12 +130,15 @@ func (c *Client) send(ctx context.Context, paths []string) (retry bool, err erro
 	req.Header.Set("X-Emby-Token", c.token)
 	res, err := c.http.Do(req)
 	if err != nil {
-		return true, fmt.Errorf("Emby refresh: %w", err)
+		return true, errors.New("无法连接 Emby 刷新接口，请检查地址和网络")
 	}
 	defer func() { err = errors.Join(err, res.Body.Close()) }()
 	code := res.StatusCode
 	if code < 200 || code >= 300 {
-		return code == 408 || code == 429 || code >= 500, fmt.Errorf("Emby refresh HTTP %d", code)
+		return transient(code), responseError(code)
+	}
+	if strings.Contains(strings.ToLower(res.Header.Get("Content-Type")), "text/html") {
+		return false, errors.New("Emby 刷新接口返回了网页，请检查服务地址和反向代理")
 	}
 	return false, nil
 }

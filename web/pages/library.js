@@ -1,14 +1,20 @@
 'use strict';
+function readSeasonLayout(){
+ try{return localStorage.getItem('mediaflow.seasons.layout')==='list'?'list':'wall'}
+ catch{return 'wall'}
+}
 const libraryPage = {
  state:()=>({
   health:{},healthKind:'',healthLimit:60,repairMarked:[],libraryChoice:null,librarySeen:'',libraryHidden:'',
  editionData:{items:[]},editionQuery:'',editionFilter:'all',editionLimit:24,
+  seasonLayout:readSeasonLayout(),seasonSelection:'',
   tracking:{items:[]},seasonQuery:'',seasonFilter:'all',seasonLimit:24,checking:'',seasonsAt:0,
  downloads:null,downloadQuery:'',rebind:null
  }),
  computed:{
   calendar(){return this.tracking.items.filter(s=>s.next_date).sort((a,b)=>a.next_date.localeCompare(b.next_date))},
   downloadRows(){return (this.downloads?.items||[]).filter(d=>[d.name,d.title].join(' ').toLowerCase().includes(this.downloadQuery.toLowerCase()))},
+  selectedSeason(){return this.seasonSelection&&this.tracking.items.find(s=>this.seasonKey(s)===this.seasonSelection)},
   seasonRows(){
    const q=this.seasonQuery.trim().toLowerCase();
    return this.tracking.items.filter(s=>{
@@ -69,6 +75,27 @@ const libraryPage = {
     }finally{this.checking='';this.seasonsAt=0;await this.refresh()}
    })
   },
+  refreshEmby(id){
+   this.run(async()=>{
+    await api('records/'+id+'/emby','POST',{});
+    this.notify('已排队补发该视频的 Emby 刷新请求，提交结果见通知中心')
+   })
+  },
+  setSeasonLayout(value){
+   this.closeSeason();
+   this.seasonLayout=value;
+   try{localStorage.setItem('mediaflow.seasons.layout',value)}
+   catch{/* Private browsing can disable preference storage. */}
+  },
+  openSeason(s){
+   this.toast=null;
+   this.seasonSelection=this.seasonKey(s);
+   this.$nextTick(()=>this.$refs.seasonDialog?.showModal())
+  },
+  closeSeason(){
+   this.$refs.seasonDialog?.close();
+   this.seasonSelection='';this.rebind=null
+  },
   liveVersions(g){return g.versions.filter(v=>!v.held)},
   editionAction(g,v,action){
    const other=this.liveVersions(g).find(x=>x.id!==v.id);
@@ -112,6 +139,7 @@ const libraryPage = {
    const view=this.view;
    return this.run(async()=>{
     const plan=await api('library/plan','POST',request);
+    if(this.seasonSelection&&this.view===view)this.closeSeason();
     if(this.view===view)this.libraryChoice={request,plan,work,label:{rebind:'重新绑定本季',repair:'修复缺失文件',clear:'清除失效记录',undo:request.season==null?'整部回滚':'整季回滚'}[request.action]}
    })
   },

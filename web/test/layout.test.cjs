@@ -31,7 +31,11 @@ test('console aligns actions, checkboxes and form controls across breakpoints', 
   const data = {
     '/api/dashboard':{stats:{review:120},tray_status:{state:'ready'}, unread:35, destination:'D:\\Media', progress:{}},
     '/api/sources':{mode:'webui_auto',layout:'categorized',paths:['D:/Anime',file],targets:{Serial:'D:/AnimeLibrary'},categories:['anime'],mappings:[{remote:'/remote',local:'D:/Anime'}]},
-    '/api/seasons':{items:[]},
+    '/api/seasons':{items:[
+      {id:12,poster_id:31,season:1,title:'星旅',provider:'tmdb',broadcast:'连载中',collected:8,expected:12,missing:[2,3],duplicates:[],folders:{Serial:8},episodes:[],reason:'等待补齐'},
+      {id:13,poster_id:32,season:2,title:'很长的标题'.repeat(10),provider:'bangumi',broadcast:'已完结',collected:12,expected:12,missing:[],duplicates:[],folders:{BDrip:12},episodes:[],reason:'正片已收齐'}
+    ]},
+    '/api/emby/check':{locations:[{category:'Serial',path:'D:/Media/Anime/Serial',root:'D:/Media',problem:'目录暂不可读'}]},
     '/api/exclusions':{items},
     '/api/health':{report:{items:[
       {kind:'文件缺失',path:file,record_id:1,video:true},
@@ -45,7 +49,7 @@ test('console aligns actions, checkboxes and form controls across breakpoints', 
       status:'MANUAL_REVIEW', updated_at:'2026-01-01T00:00:00Z'}], total:1},
     '/api/settings':{source_paths:['D:\\Anime'], qb_mode:'webui_auto', qb_mappings:[{remote:'/tv',local:'D:\\Anime'}],
       proxy:'http://localhost:7890',tmdb_api_key:'fixture',provider_proxies:{bangumi:'direct',anilist:'socks5://localhost:1080'}},
-    '/api/admin/status':{desktop:true,mode:'Windows 桌面',version:'1.8.0',sessions:[]},
+    '/api/admin/status':{desktop:true,mode:'Windows 桌面',version:'1.8.1',sessions:[]},
     '/api/rules/test':{rule:{action:'review',name:'示例命中'}},
     '/api/lan':{local:true,enabled:true,data_allowed:true,client_ip:'127.0.0.1'},
     '/api/data/status':{revision:'abcd1234',counts:{},migration:{counts:{}},cache:{bytes:0,limit:256}},
@@ -54,6 +58,10 @@ test('console aligns actions, checkboxes and form controls across breakpoints', 
   await page.route('**/*', route => {
     const url = new URL(route.request().url());
     const name = url.pathname.slice(1) || 'index.html';
+    if (url.pathname==='/api/records/31/poster'||url.pathname==='/favicon.png'){
+      return route.fulfill({path:require('node:path').join(__dirname,'../../internal/deploy/mediaflow.png')});
+    }
+    if (url.pathname==='/api/records/32/poster')return route.fulfill({status:404});
     if (url.pathname==='/api/metadata/diagnose') {
       const {provider,direct,proxy,provider_proxies}=route.request().postDataJSON();
       if(!direct&&provider==='anilist')assert.equal(provider_proxies.anilist,'socks5://localhost:1080');
@@ -136,6 +144,29 @@ test('console aligns actions, checkboxes and form controls across breakpoints', 
     ['.dialog .query','.dialog form button','height']
   ]);
   await page.keyboard.press('Escape');
+  await page.click('nav a[href="#seasons"]');
+  await page.locator('.wallTile').first().waitFor();
+  await page.waitForFunction(()=>document.querySelector('.wallArt img')?.naturalWidth>0);
+  await page.waitForFunction(()=>document.querySelectorAll('.wallArt img')[1]?.hidden);
+  for(const width of widths)await check(width,[['.wallTile:first-child','.wallTile:nth-child(2)','top']]);
+  await page.locator('.wallTile').first().click();
+  await page.locator('dialog[open]').getByText('复查本季').waitFor();
+  for(const width of widths)await check(width,[]);
+  await page.keyboard.press('Escape');
+  await page.locator('.wallModes button').last().click();
+  await page.locator('.seasonGrid .seasonCard').first().waitFor();
+  await page.reload();
+  await page.locator('.seasonGrid .seasonCard').first().waitFor();
+  await page.locator('.wallModes button').first().click();
+  await page.getByRole('button',{name:/有缺集/}).click();
+  assert.equal(await page.locator('.wallTile').count(),1);
+  await page.click('nav a[href="#settings"]');
+  await page.getByRole('button',{name:'Emby',exact:true}).click();
+  await page.getByRole('button',{name:'检查连接与路径'}).click();
+  await page.getByText('目录暂不可读').waitFor();
+  await page.getByLabel('Emby 服务地址').fill('http://localhost:8096');
+  await page.getByText('目录暂不可读').waitFor({state:'hidden'});
+  await page.getByRole('button',{name:'目录与扫描',exact:true}).click();
   await page.click('nav a[href="#seasons"]');
   await page.click('a[href="#health"]');
   await page.waitForSelector('.repairRow');

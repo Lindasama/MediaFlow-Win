@@ -27,6 +27,7 @@ type Check struct {
 }
 
 type Season struct {
+	PosterID   int64           `json:"poster_id,omitempty"`
 	Aired      int             `json:"aired"`
 	Next       int             `json:"next"`
 	NextDate   string          `json:"next_date"`
@@ -85,10 +86,16 @@ func Describe(k database.SeasonKey, items []Entry, c Check, archive, paused bool
 		s.Broadcast = "连载中"
 	}
 	seen := make(map[int]int)
+	// Use an existing record ID, never a browser-supplied path. Prefer a
+	// healthy publication when a season spans several library folders.
+	posterHealthy := false
 	extra := false
 	for _, p := range items {
 		ep := p.Record.Episode
 		lost, damaged := c.Losses[p.Record.ID]
+		if s.PosterID == 0 || (!posterHealthy && !damaged) {
+			s.PosterID, posterHealthy = p.Record.ID, !damaged
+		}
 		if damaged {
 			s.RepairIDs = append(s.RepairIDs, p.Record.ID)
 		}

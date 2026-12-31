@@ -113,6 +113,17 @@ func testWebUIPipeline(t *testing.T, repair bool) {
 			if err := json.NewEncoder(w).Encode(files); err != nil {
 				t.Error(err)
 			}
+		case "/emby/Library/VirtualFolders":
+			if err := json.NewEncoder(w).Encode([]map[string][]string{{"Locations": {library}}}); err != nil {
+				t.Error(err)
+			}
+		case "/emby/Environment/DirectoryContents":
+			if r.URL.Query().Get("Path") != library {
+				t.Error("wrong Emby library")
+			}
+			if err := json.NewEncoder(w).Encode([]string{}); err != nil {
+				t.Error(err)
+			}
 		case "/emby/Library/Media/Updated":
 			var body struct {
 				Updates []struct{ Path, UpdateType string }
@@ -382,6 +393,15 @@ func testWebUIPipeline(t *testing.T, repair bool) {
 		}
 	case <-time.After(12 * time.Second):
 		t.Fatal("missing Emby refresh")
+	}
+	request(t, a, "POST", records[1]+"/emby", "{}", 202)
+	select {
+	case path := <-updates:
+		if path != targets[1] {
+			t.Fatal("manual rerun should notify exact video", path)
+		}
+	case <-time.After(12 * time.Second):
+		t.Fatal("missing manual refresh")
 	}
 	remaining := run(scanRequest{Action: "scan"}).Plan
 	if remaining == nil || remaining.Count != 1 || len(remaining.Items) != 3 || remaining.Items[2].Ref != 1 {

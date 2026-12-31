@@ -13,6 +13,29 @@ import (
 	"mediaflow/internal/config"
 )
 
+func serveLibrary(t *testing.T, w http.ResponseWriter, r *http.Request, root string) bool {
+	t.Helper()
+	switch r.URL.Path {
+	case "/emby/Library/VirtualFolders":
+		if err := json.NewEncoder(w).Encode([]map[string][]string{{"Locations": {root}}}); err != nil {
+			t.Error(err)
+		}
+	case "/emby/Environment/DirectoryContents":
+		if !strings.EqualFold(r.URL.Query().Get("Path"), root) {
+			t.Error("wrong library root")
+		}
+		if err := json.NewEncoder(w).Encode([]string{}); err != nil {
+			t.Error(err)
+		}
+	default:
+		return false
+	}
+	if r.Method != "GET" || r.Header.Get("X-Emby-Token") == "" {
+		t.Error("unauthorized directory check")
+	}
+	return true
+}
+
 func TestLocalLibraryMapping(t *testing.T) {
 	cfg := config.Config{TargetType: "local", LocalRoot: `C:\Media`, EmbyKey: "test", EmbyURL: "http://127.0.0.1:8096"}
 	for _, prefix := range []string{"", `\\server\library`, `C:\Mapped`} {
@@ -40,6 +63,9 @@ func TestLocalLibraryMapping(t *testing.T) {
 func TestContinuousDownloadsFlush(t *testing.T) {
 	received := make(chan batch, 8)
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if serveLibrary(t, w, r, `C:\Media`) {
+			return
+		}
 		var b batch
 		if err := json.NewDecoder(r.Body).Decode(&b); err != nil {
 			t.Error(err)
@@ -90,6 +116,9 @@ func TestContinuousDownloadsFlush(t *testing.T) {
 func TestBatch(t *testing.T) {
 	received := make(chan batch, 8)
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if serveLibrary(t, w, r, `\\emby\映射`) {
+			return
+		}
 		if r.Method != "POST" || r.URL.Path != "/emby/Library/Media/Updated" || r.Header.Get("X-Emby-Token") != "secret" || r.Header.Get("Content-Type") != "application/json" {
 			t.Error("unexpected Emby request")
 		}
@@ -164,6 +193,9 @@ func TestRetryAndRedirect(t *testing.T) {
 	var count atomic.Int32
 	ok := make(chan struct{}, 2)
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if serveLibrary(t, w, r, `\\server\media`) {
+			return
+		}
 		switch count.Add(1) {
 		case 1:
 			http.Error(w, "try later", 503)
@@ -199,5 +231,66 @@ func TestRetryAndRedirect(t *testing.T) {
 	retry, err := c.send(context.Background(), []string{`\\server\media\电影\Film`})
 	if retry || err == nil || count.Load() != 3 || strings.Contains(err.Error(), "secret") {
 		t.Fatal(retry, err, count.Load())
+	}
+}
+
+func TestOnlyReachableEmbyRootsAreRefreshed(t *testing.T) {
+	const home = `\\nas\library`
+	const serial = home + `\Anime\Serial`
+	const other = `\\nas\extra\Anime\BDrip`
+	var posts, checks atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("X-Emby-Token") != "private" || strings.Contains(r.URL.String(), "private") {
+			t.Error("bad token handling")
+		}
+		switch r.URL.Path {
+		case "/emby/Library/VirtualFolders":
+			if err := json.NewEncoder(w).Encode([]map[string][]string{{"Locations": {serial, other}}}); err != nil {
+				t.Error(err)
+			}
+		case "/emby/Environment/DirectoryContents":
+			checks.Add(1)
+			switch r.URL.Query().Get("Path") {
+			case other:
+				http.Error(w, "private details", 500)
+			case serial:
+				if err := json.NewEncoder(w).Encode([]string{}); err != nil {
+					t.Error(err)
+				}
+			default:
+				t.Error("unmapped folder read")
+			}
+		case "/emby/Library/Media/Updated":
+			posts.Add(1)
+			var b batch
+			if err := json.NewDecoder(r.Body).Decode(&b); err != nil || len(b.Updates) != 2 || b.Updates[0].Path != serial+`\A` || b.Updates[1].Path != serial+`\B` {
+				t.Error("unexpected updates", err, b)
+			}
+			w.WriteHeader(204)
+		default:
+			t.Error("unexpected route", r.URL.Path)
+		}
+	}))
+	defer srv.Close()
+	c, err := New(config.Config{EmbyKey: "private", EmbyURL: srv.URL, TargetType: "local", LocalRoot: `C:\Library`, EmbyPathPrefix: home, Targets: map[string]string{"BDrip": `\\nas\extra`}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	rows, err := c.Diagnose(context.Background())
+	byCategory := map[string]Location{}
+	for _, row := range rows {
+		byCategory[row.Category] = row
+	}
+	a, b, d := byCategory["Serial"], byCategory["BDrip"], byCategory["WEBrip"]
+	if err != nil || len(byCategory) != 6 || a.Path != serial || a.Problem != "" || b.Root != other || b.Problem == "" || d.Root != "" || d.Problem == "" || posts.Load() != 0 || checks.Load() != 2 {
+		t.Fatal(rows, err)
+	}
+	retry, err := c.send(context.Background(), []string{other + `\Offline`})
+	if !retry || err == nil || !strings.Contains(err.Error(), "500") || strings.Contains(err.Error(), "private") || posts.Load() != 0 {
+		t.Fatal("offline guard", retry, err)
+	}
+	retry, err = c.send(context.Background(), []string{serial + `\A`, serial + `\B`, other + `\C`, serial + `2\D`, serial})
+	if retry || err == nil || posts.Load() != 1 || checks.Load() != 5 {
+		t.Fatal("mixed batch", retry, err, posts.Load(), checks.Load())
 	}
 }

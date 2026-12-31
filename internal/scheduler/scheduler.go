@@ -83,10 +83,10 @@ func New(cfg config.Config, db *database.Store) (*Scheduler, error) {
 		}
 		s.emby.OnBatch = func(n int, err error) {
 			if err != nil {
-				db.Notify("Emby", "error", fmt.Sprintf("%d 个目录刷新失败，请核对服务连接与目录映射", n))
+				db.Notify("Emby", "error", fmt.Sprintf("本批 %d 项刷新异常。%v", n, err))
 				return
 			}
-			db.Notify("Emby", "info", fmt.Sprintf("已提交 %d 个目录刷新", n))
+			db.Notify("Emby", "info", fmt.Sprintf("Emby 已接受 %d 项局部刷新请求，入库结果以 Emby 索引为准", n))
 		}
 	}
 	return s, nil
@@ -239,8 +239,20 @@ func (s *Scheduler) refresh(lib string) {
 	if s.emby != nil {
 		if err := s.emby.Enqueue(lib); err != nil {
 			log.Printf("Emby enqueue: %v", err)
+			s.db.Notify("Emby", "error", "刷新请求未入队。"+err.Error())
 		}
 	}
+}
+
+func (s *Scheduler) RefreshEmby(ctx context.Context, id int64) error {
+	if s.emby == nil || s.engine == nil {
+		return errors.New("请先保存 Emby 服务地址、API Key 和媒体库目标")
+	}
+	video, err := s.engine.RefreshVideo(ctx, s.db, id)
+	if err != nil {
+		return err
+	}
+	return s.emby.Enqueue(video)
 }
 
 func (s *Scheduler) Seasons(ctx context.Context) ([]transfer.Season, error) {

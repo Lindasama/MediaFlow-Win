@@ -474,6 +474,9 @@ test('embedded Vue template renders the console, edition and mapping controls',(
   s.closeDialog();s.closeDialog();s.previewFilter='all';
   s.view='seasons';
   s.tracking.items=[{id:20,title:'星旅',provider:'tmdb',season:1,expected:12,collected:10,missing:[5,6],duplicates:[],episodes:[{number:1,path:'Y:/Anime/Serial/Show/E1.mkv',folder:'Serial'}],folders:{Serial:10},state:'missing',broadcast:'已完结',reason:'等待补齐'}];
+  assert.equal(s.seasonLayout,'wall');
+  assert.match(render(),/海报墙/);
+  s.seasonLayout='list';
   assert.match(render(),/5–6/);assert.match(render(),/复查本季/);
   s.view='queue';s.preview={count:1,available:60000,items:[{ref:1,size:150,path:'test.mkv',detail:{provider:'bangumi',metadata_id:9,title:'预演作品',action:'new',check:'a',bytes:300,target:'D:/Anime/Serial/target.mkv'}}]};s.scanRefs=[1];
   assert.match(render(),/预演作品/);assert.match(render(),/目标可用/);

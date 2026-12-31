@@ -46,7 +46,7 @@ func (a *App) authorize(w http.ResponseWriter, r *http.Request) bool {
 		return false
 	}
 	switch r.URL.Path {
-	case "/login.html", "/login.js", "/login.css", "/api/login":
+	case "/login.html", "/login.js", "/login.css", "/api/login", "/favicon.png", "/favicon.ico":
 		return true
 	}
 	if a.auth.valid(r) {

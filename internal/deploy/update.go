@@ -22,7 +22,7 @@ import (
 	"time"
 )
 
-const Version = "1.8.0"
+const Version = "1.8.1"
 const repo = "Lindasama/MediaFlow-Win"
 const maxZip = 96 << 20
 const maxExe = 160 << 20

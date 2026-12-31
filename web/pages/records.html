@@ -49,6 +49,7 @@
        </div>
        <button v-else-if="r.status==='FAILED'" class="link" @click="retry(r)" :disabled="busy">重试</button>
        <div v-else-if="r.status==='COMPLETED'" class="historyUndo">
+        <button class="link" v-if="data.emby&&r.can_undo&&r.target_path" :disabled="libraryBusy" @click="refreshEmby(r.id)">刷新 Emby</button>
         <button class="link" :disabled="!r.can_undo||libraryBusy" @click="undo=r" :title="r.can_undo?'回滚此记录':'缺少入库清单，无法安全回滚'"><ico name="undo"></ico>回滚</button>
         <button class="link" v-if="r.media_type==='tv'&&r.can_undo&&r.metadata_id" :disabled="libraryBusy" @click="planWork(r)">批量回滚</button>
        </div>

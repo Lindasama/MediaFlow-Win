@@ -44,7 +44,7 @@ const groups=[
  {name:'Emby',icon:'play',fields:[
  ['emby_url','Emby 服务地址','url',true,'http://127.0.0.1:8096'],
  ['emby_api_key','Emby API Key','password',true],
- ['emby_path_prefix','Emby 映射根目录','text',true,'\\\\server\\Media','与整理目标路径相同时留空。切换目标后请核对映射。']]},
+ ['emby_path_prefix','Emby 映射根目录','text',true,'\\\\server\\Media','两端路径相同时留空。仅替换默认媒体库根目录，独立分类目标按原路径发送。']]},
  {name:'数据与共享',icon:'nas',fields:[
  ['cache_mb','磁盘缓存上限（MiB）','number',false,'0','默认 512 MiB。每 5 分钟清理到期和超额缓存。'],
  ['backup_hours','自动备份间隔（小时）','number',false,'0','0 表示关闭。首次空闲时备份。'],
@@ -74,7 +74,7 @@ const settingsPage = {
   collections:['Serial','WEBrip','BDrip','AMovies','Movies','Episodes'],
  actions:{normal:'默认整理',ignore:'跳过',review:'人工确认',window:'指定时段',Serial:'动画 → Serial',BDrip:'动画 → BDrip',WEBrip:'动画 → WEBrip'},
  ruleTest:{name:'',category:'',size:0},ruleResult:'',admin:null,updateInfo:null,
-  group:0,cfg:null,command:'',series:[],seriesQuery:'',seriesOpen:false,
+  group:0,cfg:null,command:'',series:[],seriesQuery:'',seriesOpen:false,embyReport:null,embyChecking:false,
  proxyDraft:proxyDraft({}),probes:{},probePending:{},showProxy:false,
  advanced:readMode(),savedDraft:'',edit:null,newPassword:'',repeatPassword:'',mapExample:'',mapResult:null
  }),
@@ -82,7 +82,7 @@ const settingsPage = {
   probing(){return Object.keys(this.probePending).length>0},
   fields(){return groups[this.group].fields.filter(([key])=>{
    if(!this.advanced){
-    if(!basicKeys.has(key))return false;
+    if(!basicKeys.has(key)&&key!=='emby_path_prefix')return false;
     if(['qb_url','qb_username','qb_password'].includes(key)&&!this.cfg.qb_mode?.startsWith('webui'))return false;
     if(key==='tmdb_api_key'&&this.cfg.metadata_provider!=='tmdb')return false
    }
@@ -92,6 +92,12 @@ const settingsPage = {
    if(key==='qb_remote_root')return this.cfg?.qb_mode?.startsWith('webui')&&!this.cfg.qb_mappings?.length;
    return key!==(this.cfg?.target_type==='local'?'nas_unc_root':'local_root')
   })},
+  embyDraft(){
+   if(!this.cfg)return null;
+   const {emby_url,emby_api_key,emby_path_prefix,local_root,nas_unc_root,target_type,library_layout,library_targets}=this.cfg;
+   return {emby_url,emby_api_key,emby_path_prefix,local_root,nas_unc_root,target_type,library_layout,
+    library_targets:Object.fromEntries(Object.entries(library_targets||{}).filter(([,v])=>v.trim()))}
+  },
   fallbackOptions(){
    const [a,b]=Object.keys(providers).filter(p=>p!==this.cfg.metadata_provider);
    return [[a,b],[b,a],[a],[b],[]].map(order=>({value:order.join(','),text:order.map(p=>providers[p]).join(' → ')||'关闭自动回退'}))
@@ -103,6 +109,18 @@ const settingsPage = {
   visibleSeries(){const s=this.seriesQuery.trim().toLowerCase();return this.series.filter(m=>[m.title,m.name,m.aliases,m.directory,m.metadata_id,m.provider].join(' ').toLowerCase().includes(s))},
  },
  methods:{
+  checkEmby(){
+   const draft=this.embyDraft,version=this.routeVersion;
+   this.run(async()=>{
+    this.embyReport=null;this.embyChecking=true;
+    try{
+     const report=await api('emby/check','POST',draft);
+     if(version===this.routeVersion&&this.embyDraft===draft)this.embyReport=report
+    }catch(e){
+     if(version===this.routeVersion&&this.embyDraft===draft)this.embyReport={error:e.message}
+    }finally{this.embyChecking=false}
+   })
+  },
   selectGroup(i){
    if(i>=4&&!this.advanced)this.changeMode(true);
    this.group=i;

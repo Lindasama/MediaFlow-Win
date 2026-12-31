@@ -2,6 +2,7 @@ package scheduler
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"net/http"
 	"net/http/httptest"
@@ -202,6 +203,21 @@ func TestQueueRetryReviewAndRefresh(t *testing.T) {
 	db, cfg := fixture(t)
 	var calls, refresh, pushes atomic.Int32
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/emby/Library/VirtualFolders":
+			if err := json.NewEncoder(w).Encode([]map[string][]string{{"Locations": {cfg.NASRoot}}}); err != nil {
+				t.Error(err)
+			}
+			return
+		case "/emby/Environment/DirectoryContents":
+			if r.URL.Query().Get("Path") != cfg.NASRoot {
+				t.Error("incorrect Emby library")
+			}
+			if err := json.NewEncoder(w).Encode([]string{}); err != nil {
+				t.Error(err)
+			}
+			return
+		}
 		if r.URL.Path != "/emby/Library/Media/Updated" || r.Header.Get("X-Emby-Token") != "test" {
 			t.Error("incorrect Emby endpoint")
 		}
