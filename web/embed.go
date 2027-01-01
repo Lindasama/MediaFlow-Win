@@ -8,7 +8,7 @@ import (
 	"text/template"
 )
 
-//go:embed login.html *.css *.js *.LICENSE pages/*.js services/*.js components/*.js styles/*.css themes/studio-cel.png
+//go:embed login.html *.css *.js *.LICENSE pages/*.js services/*.js components/*.js styles/*.css themes/studio-cel.png themes/archive-night.png
 var Assets embed.FS
 
 //go:embed index.html pages/*.html

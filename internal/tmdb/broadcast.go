@@ -10,13 +10,23 @@ import (
 	"time"
 )
 
+// Airing keeps provider dates separate from exact Unix timestamps. A date
+// without a time must never be interpreted as a midnight broadcast.
+type Airing struct {
+	Episode int    `json:"episode"`
+	Date    string `json:"date"`
+	At      int64  `json:"at,omitempty"`
+}
+
 // Count is the expected number of regular episodes for one season. Neither
 // an episode count nor the last known air date alone proves the season ended.
 type Broadcast struct {
 	Aired         int
 	Next          int
 	NextDate      string
+	Schedule      []Airing `json:",omitempty"`
 	Airing, Ended bool
+	Hiatus        bool `json:",omitempty"`
 	Count         int
 	// A stream may release the confirmed finale before its TV air date.
 	// The library must still verify every episode, including that finale.
@@ -27,7 +37,11 @@ func (b *Broadcast) observe(n int, date string) {
 	if _, err := time.Parse(time.DateOnly, date); err != nil || n <= 0 || n > 9999 {
 		return
 	}
-	if date <= today() {
+	current := today()
+	if date >= current {
+		b.Schedule = append(b.Schedule, Airing{Episode: n, Date: date})
+	}
+	if date <= current {
 		b.Aired = max(b.Aired, n)
 	} else if b.Next == 0 || n < b.Next {
 		b.Next = n

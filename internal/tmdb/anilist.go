@@ -63,6 +63,7 @@ func (c *Client) aniItems(ctx context.Context, kind, query string, id int) ([]an
 		if next := s.NextAiringEpisode; next.Episode > 0 && next.Episode <= 9999 && next.AiringAt > time.Now().Unix() {
 			m.Broadcast.Next = next.Episode
 			m.Broadcast.NextDate = time.Unix(next.AiringAt, 0).Format(time.DateOnly)
+			m.Broadcast.Schedule = []Airing{{Episode: next.Episode, Date: m.Broadcast.NextDate, At: next.AiringAt}}
 			m.Broadcast.Aired = next.Episode - 1
 		}
 		if end.Year > 0 && fmt.Sprintf("%04d-%02d-%02d", end.Year, end.Month, end.Day) > today() {

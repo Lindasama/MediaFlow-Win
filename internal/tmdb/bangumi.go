@@ -98,7 +98,7 @@ func (c *Client) bgmItems(ctx context.Context, kind, query string, id int) ([]an
 	return results, nil
 }
 
-func (c *Client) bgmEpisode(ctx context.Context, id int, ep *Episode, platform string) error {
+func (c *Client) bgmEpisode(ctx context.Context, id int, ep *Episode, platform string, b *Broadcast) error {
 	kind := 0
 	if ep.Season == 0 && platform != "OVA" && platform != "OAD" {
 		kind = 1
@@ -122,13 +122,18 @@ func (c *Client) bgmEpisode(ctx context.Context, id int, ep *Episode, platform s
 			if e.Ep > 0 {
 				number = e.Ep
 			}
-			if number != float64(ep.Number) || e.ID <= 0 {
+			if ep.Season > 0 && b.Airing && number == float64(int(number)) {
+				b.observe(int(number), e.Airdate)
+			}
+			if number != float64(ep.Number) || e.ID <= 0 || ep.ID != 0 {
 				continue
 			}
 			ep.ID, ep.Name, ep.Overview = e.ID, first(e.Chinese, e.Name), e.Desc
 			if _, err := time.Parse(time.DateOnly, e.Airdate); err == nil {
 				ep.AirDate = e.Airdate
 			}
+		}
+		if ep.ID != 0 {
 			return nil
 		}
 		offset += len(page.Data)

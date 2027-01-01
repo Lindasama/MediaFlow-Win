@@ -5,6 +5,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"testing"
 	"time"
 
@@ -66,8 +67,8 @@ func TestSeasonBroadcast(t *testing.T) {
 			if tc.name == "streaming before TV finale" && (got.Aired != 1 || got.Next != 2 || got.NextDate != "2999-01-02") {
 				t.Fatal("missing release calendar", got)
 			}
-			got.Aired, got.Next, got.NextDate = 0, 0, ""
-			if err != nil || got != tc.want {
+			got.Aired, got.Next, got.NextDate, got.Schedule = 0, 0, "", nil
+			if err != nil || !reflect.DeepEqual(got, tc.want) {
 				t.Fatal(got, err)
 			}
 			if tc.name == "truncated season" {

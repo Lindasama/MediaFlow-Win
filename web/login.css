@@ -8,21 +8,21 @@ header img{width:clamp(50px,4.5vw,74px);height:auto}
 .word{font-family:"Segoe UI Variable Display","Segoe UI",Arial,sans-serif;font-weight:720;letter-spacing:-.055em;font-size:clamp(42px,3.9vw,64px)}
 h1{font-size:24px;letter-spacing:.025em;margin:0 0 6px;font-weight:600}
 .host{display:flex;gap:10px;align-items:center;margin:0 0 30px 4px;color:#c1d2e3}
-.host span{width:7px;height:7px;border-radius:50%;background:#56eace;box-shadow:0 0 0 4px #4de4cb15}
+.host span{width:7px;height:7px;border-radius:50%;background:#acdfc0;box-shadow:0 0 0 4px #acdfc01a}
 .host b{font:13px Consolas,monospace;overflow-wrap:anywhere}
 label{display:block;margin:20px 0 8px;color:#e3eaf3;font-size:14px}
 button,input{font:inherit;border:0;border-radius:11px;color:inherit}
 input{background:#0c192be6;backdrop-filter:blur(12px);font-size:16px;width:100%;height:50px;padding:0 16px;border:1px solid #c1dff448}
 input::placeholder{color:#a9bed3;font-size:14px}
-input:focus{outline:0;border-color:#50d9c6;box-shadow:0 0 0 3px #4adcc01a}
+input:focus{outline:0;border-color:#acdfc0;box-shadow:0 0 0 3px #acdfc01a}
 button{cursor:pointer}
-button:focus-visible{outline:2px solid #71e3d2;outline-offset:3px}
+button:focus-visible{outline:2px solid #acdfc0;outline-offset:3px}
 .secret{position:relative}.secret input{padding-right:60px}
 #show{position:absolute;right:4px;top:4px;bottom:4px;padding:0 11px;background:transparent;color:#b7cee5;font-size:13px}
-#show:hover{color:#4de4cb}
+#show:hover{color:#acdfc0}
 #error{font-size:13px;color:#ffbbaf;margin:5px 0;min-height:22px}
-#submit{background:#58e5cd;color:#04272e;height:50px;width:100%;display:flex;justify-content:center;align-items:center;gap:12px;font-weight:650;font-size:16px}
-#submit svg{width:20px}#submit:hover{background:#84f3dc}#submit:disabled{opacity:.6;cursor:wait}
+#submit{background:#acdfc0;color:#152924;height:50px;width:100%;display:flex;justify-content:center;align-items:center;gap:12px;font-weight:650;font-size:16px}
+#submit svg{width:20px}#submit:hover{background:#c9f1d7}#submit:disabled{opacity:.6;cursor:wait}
 footer{text-align:center;margin-top:19px;color:#bfd0e2;font-size:13px}
 @media(min-aspect-ratio:21/10){.sky{background-size:cover,auto 113%;background-position:center,right top;mask-image:linear-gradient(90deg,transparent 20%,black 57%)}}
 @media(max-width:1050px),(max-aspect-ratio:5/4){main{margin-left:6vw}.sky{background:linear-gradient(90deg,#061223ed,#061223d1 39%,transparent 68%),url("/login-background") no-repeat 57% top/cover}}

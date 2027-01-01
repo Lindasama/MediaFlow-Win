@@ -17,7 +17,7 @@ function asset(name){
 }
 function serveAsset(route,name){
  if(name==='index.html')return route.fulfill({contentType:'text/html; charset=utf-8',body:index});
- if(![...scripts,...styles].includes(name))return route.abort();
+ if(![...scripts,...styles,'themes/archive-night.png'].includes(name))return route.abort();
  return route.fulfill({path:path.join(root,name)});
 }
 module.exports={asset,serveAsset,scripts};

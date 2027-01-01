@@ -7,6 +7,18 @@
     <div class="seasonNumbers"><span>已收 <strong>{{s.collected}}</strong> / {{s.expected||'未知'}} 集</span><span>{{Object.entries(s.folders).map(([name,n])=>name+' '+n).join('　')}}</span></div>
     <div class="seasonBar" :class="{unknown:!s.expected}"><i :style="{width:s.expected?Math.min(100,100*s.collected/s.expected)+'%':'0%'}"></i></div>
     <div class="seasonNotes">
+     <template v-if="seasonPlans.has(seasonKey(s))">
+      <details v-if="seasonPlans.get(seasonKey(s)).slots.length">
+       <summary>分集排期与下载状态 · 北京时间</summary>
+       <div class="episodePaths">
+        <div v-for="slot in seasonPlans.get(seasonKey(s)).slots" :key="slot.episode">
+         <b>第 {{slot.episode}} 集 · {{slot.date}} {{slot.time}} · {{slot.status}}</b>
+         <div class="sub" v-if="slot.details">{{slot.details}}</div>
+        </div>
+       </div>
+      </details>
+      <div v-else-if="seasonPlans.get(seasonKey(s)).note" class="muted">{{seasonPlans.get(seasonKey(s)).note}}</div>
+     </template>
      <div v-if="s.aired" class="accepted">已播至 E{{s.aired}}{{s.caught_up?' · 已追平':''}}</div>
      <div v-if="s.pending?.length" class="muted">待播或尚未确认　{{episodeRanges(s.pending)}}</div>
      <div v-for="d in waitingEpisodes(s)" class="sub">E{{d.episode}} · {{(100*d.progress).toFixed(1)}}% · {{downloadState(d)}}</div>

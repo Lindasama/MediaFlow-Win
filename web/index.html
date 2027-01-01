@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<meta name="theme-color" content="#101317">
+<meta name="theme-color" content="#141721">
 <title>RinSort · 凛序 | 媒体整理控制台</title>
 <link rel="icon" type="image/png" href="/favicon.png?v=rin-cel2">
 <link rel="stylesheet" href="/tailwind.css">
@@ -11,11 +11,14 @@
 <link rel="stylesheet" href="/styles/responsive.css">
 <link rel="stylesheet" href="/styles/workspace.css">
 <link rel="stylesheet" href="/styles/library.css">
+<link rel="stylesheet" href="/styles/studio.css">
+<link rel="stylesheet" href="/styles/schedule.css">
 <script defer src="/vue.js"></script>
 <script defer src="/services/api.js"></script>
 <script defer src="/components/icons.js"></script>
 <script defer src="/components/navigation.js"></script>
 <script defer src="/pages/overview.js"></script>
+<script defer src="/pages/schedule.js"></script>
 <script defer src="/pages/tasks.js"></script>
 <script defer src="/pages/scan.js"></script>
 <script defer src="/pages/library.js"></script>
@@ -29,8 +32,20 @@
 <div id="app" v-cloak>
 <aside>
  <a href="#dashboard" class="brand flex items-center" aria-label="RinSort · 凛序 首页"><img src="/favicon.png?v=rin-cel2" alt="" width="38" height="38"><span>RinSort</span><small>凛序</small></a>
-  <div class="eyebrow">工作空间 · v1.8.2</div>
+ <div class="eyebrow">工作空间 <span>v1.8.2</span></div>
  <side-menu :current="current.key" :review="stats.review" :unread="data.unread"></side-menu>
+ <div class="orbit" aria-hidden="true">
+  <svg viewBox="0 0 220 108" fill="none">
+   <g stroke="currentColor">
+    <path d="M-20 83Q95 56 142 23T245 9M-10 105Q100 86 163 54T240 12" opacity=".35"/>
+    <ellipse cx="110" cy="55" rx="93" ry="21" transform="rotate(-16 110 55)" stroke-dasharray="2 5" opacity=".65"/>
+    <circle cx="110" cy="55" r="15" fill="var(--side)" stroke-width="1.4"/>
+    <path d="M96 50C60 69 107 65 132 51Q148 42 123 46" stroke-width="1.8"/>
+   </g>
+   <path fill="currentColor" d="M62 21q0 8 7 8-7 0-7 8 0-8-7-8 7 0 7-8m91 39q0 6 5 6-5 0-5 6 0-6-5-6 5 0 5-6"/>
+   <circle cx="49" cy="87" r="2" fill="var(--gold)"/><circle cx="176" cy="22" r="2.5" fill="var(--mint)"/>
+  </svg>
+ </div>
  <div class="asidefoot">
   <div class="services"><div class="eyebrow">服务配置</div>
    <div v-for="s in services" class="service flex items-center"><ico :name="s.icon"></ico>{{s.name}}<span :class="{ok:s.on}"><b></b>{{s.on?'已配置':'未配置'}}</span></div>
@@ -38,7 +53,7 @@
   <div class="host flex items-center gap-3"><div class="device"><ico name="desktop"></ico></div><div>服务地址<div class="muted mono">{{host}}</div></div></div>
  </div>
 </aside>
-<main>
+<main :class="{dashboard:view==='dashboard'}">
  <header class="flex items-center justify-between gap-3">
   <div class="flex items-center gap-4"><h1>{{current.name}}</h1>
   <span class="live" :class="{bad:offline}"><b></b>{{offline?'连接中断':'服务在线'}}</span></div>

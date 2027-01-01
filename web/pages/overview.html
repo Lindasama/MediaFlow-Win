@@ -1,70 +1,55 @@
  <template v-if="['dashboard','queue'].includes(view)">
-  <section v-if="view==='dashboard'" class="stats grid gap-4 md:grid-cols-3">
-   <article v-for="s in cards" :class="['panel','stat',s.theme]" @click="go(s.tab)" tabindex="0" @keydown.enter="go(s.tab)">
-    <div class="flex items-center gap-2"><ico :name="s.icon"></ico>{{s.label}}</div>
-    <div class="metric">{{s.value}}<span>{{s.unit}}</span></div>
-    <svg class="art" viewBox="0 0 118 96" fill="none" stroke="currentColor" stroke-linejoin="round" stroke-width="1.5">
-     <g v-if="s.theme==='mint'">
-      <path d="M14 58L59 35L104 58L59 83Z" fill="currentColor" fill-opacity=".06" stroke-opacity=".35"/>
-      <path d="M14 48L58 25L104 48V60L59 84L14 60Z" fill="#162e2e"/><path d="M14 48L59 72L104 48M59 72V84M20 56L33 63"/>
-      <path d="M59 10V53M45 39L59 53L73 39" stroke-width="3"/>
-     </g>
-     <g v-else-if="s.theme==='gold'">
-      <path d="M21 32L60 12L94 30V68L56 87L21 69Z" fill="#392e20" opacity=".4"/><path d="M21 32L56 50L94 30M56 50V87" opacity=".6"/>
-      <path d="M28 25L66 6L100 24V61L62 80L28 62Z" fill="#30291f"/><path d="M28 25L62 43L100 24M62 43V80M47 15L81 33V45"/>
-      <path d="M44 44V55M44 61V63" stroke-width="3" stroke-linecap="round"/>
-     </g>
-     <g v-else>
-      <g v-for="y in [0,-16,-32]" :transform="'translate(0 '+y+')'">
-       <path d="M19 59L58 39L98 59V69L58 89L19 69Z" fill="#24233b"/>
-       <path d="M19 59L58 79L98 59M58 79V89M26 67L36 72"/>
-       <path d="M19 59L58 39L98 59L58 79Z" fill="currentColor" fill-opacity=".1"/>
-      </g>
-     </g>
-    </svg>
-   </article>
+  <section v-if="view==='dashboard'" class="panel studio" aria-label="整理统计">
+   <div class="welcome">
+    <h2>{{studioDate.greeting}}<svg width="29" height="26" viewBox="0 0 29 26" aria-hidden="true">
+     <path fill="var(--gold)" d="M10 4Q10 14 19 14Q10 14 10 25Q10 14 1 14Q10 14 10 4"/>
+     <path fill="var(--mint)" d="M23 0Q23 6 28 6Q23 6 23 12Q23 6 18 6Q23 6 23 0"/>
+    </svg></h2>
+    <span>{{studioDate.date}} {{studioDate.weekday}}</span>
+   </div>
+   <div class="stats">
+    <a v-for="s in cards" :key="s.theme" :class="['stat',s.theme]" :href="'#'+s.tab">
+     <div class="statLabel"><ico :name="s.icon"></ico>{{s.label}}</div>
+     <div class="metric">{{s.value}}<span>{{s.unit}}</span></div>
+    </a>
+   </div>
   </section>
   <section class="panel transfer">
-   <div class="panelTitle flex items-center justify-between">
+   <div v-if="view==='dashboard'" class="panelTitle agendaHead">
+    <div role="group" aria-label="仪表盘内容">
+     <button :aria-pressed="showingSchedule" @click="scheduleMode='calendar'"><ico name="calendar"></ico>放送日历<span v-if="scheduleShows.length" class="count">{{scheduleShows.length}}</span></button>
+     <button :aria-pressed="!showingSchedule" @click="scheduleMode='transfer'"><ico name="pulse"></ico>实时传输<span class="count">{{live.length}} / 2</span></button>
+    </div>
+    <button class="airNext" v-if="showingSchedule&&scheduleNext" @click="goNextAiring" :title="scheduleNext.label">
+     <span>{{scheduleNext.label}}</span><b>{{scheduleNext.left}}</b>
+    </button>
+    <a v-if="showingSchedule&&!live.length" href="#seasons">追番管理 <ico name="arrow"></ico></a>
+    <div v-else class="speed flex items-center gap-2"><ico name="speed"></ico><strong>{{speed}}</strong> MB/s</div>
+   </div>
+   <div v-else class="panelTitle flex items-center justify-between">
     <h2><ico name="pulse"></ico>实时传输<span class="count">{{live.length}} / 2</span></h2>
     <div class="speed flex items-center gap-2"><ico name="speed"></ico><strong>{{speed}}</strong> MB/s</div>
    </div>
+<!--{template "schedule.html" .}-->
+   <template v-else>
    <div class="idle" v-if="!live.length">
-    <svg class="flow" viewBox="0 0 460 124" fill="none" stroke-linejoin="round" aria-hidden="true">
-     <defs>
-      <linearGradient id="front" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#235957"/><stop offset="1" stop-color="#12292c"/></linearGradient>
-      <linearGradient id="edge"><stop stop-color="#2d7e77"/><stop offset="1" stop-color="#63f5d3"/></linearGradient>
-      <linearGradient id="top" x2="1" y2="1"><stop stop-color="#335857"/><stop offset="1" stop-color="#1c3037"/></linearGradient>
-      <filter id="shine"><feGaussianBlur stdDeviation="6"/></filter>
-     </defs>
-     <g stroke="#345453" stroke-width="1" opacity=".65">
-      <path d="M21 84L81 53L148 86L86 118Z M312 86L375 54L439 86L373 119Z"/>
-      <path d="M32 85L83 59L135 85L84 111Z M324 86L375 60L427 86L375 112Z" fill="#183131"/>
-     </g>
-     <g stroke="url(#edge)" stroke-width="1.4">
-      <path d="M43 79V31L59 22L83 33L88 43L122 60V82L89 100Z" fill="#18383b"/>
-      <path d="M43 31L68 43L74 53L104 68M68 43L83 33"/>
-      <path d="M53 50L65 36L110 57L102 80Z" fill="#284c51"/>
-      <path d="M58 60L75 43L119 65L106 89Z" fill="#356362"/>
-      <path d="M43 79L61 53L117 80L99 106L43 79Z" fill="url(#front)" transform="translate(0 -4)"/>
-      <path d="M99 102L125 87L130 58L117 76Z" fill="#163333"/>
-      <path d="M65 64L81 72M62 69L72 74" stroke-linecap="round"/>
-     </g>
-     <g stroke="#4adbc2">
-      <path d="M142 69H319 M148 55H183L194 45H266L278 55H312 M148 83H183L194 93H266L278 83H312" stroke-dasharray="3 6" opacity=".6"/>
-      <path d="M198 69H260" stroke-width="6" opacity=".5" filter="url(#shine)"/>
-      <g fill="#172f32" stroke-width="2.6" stroke-linecap="round"><path v-for="n in 3" :d="'M'+(200+n*13)+' 62l7 7-7 7'" :opacity="n/3"/></g>
-      <circle cx="181" cy="69" r="2" fill="#63f5d3"/><circle cx="282" cy="69" r="2" fill="#63f5d3"/>
-     </g>
-     <g stroke="#56938c" stroke-width="1.4">
-      <path d="M336 36L375 16L415 36V83L375 104L336 84Z" fill="#192d31"/>
-      <path d="M336 36L375 16L415 36L375 56Z" fill="url(#top)"/>
-      <path d="M375 56L415 36V83L375 104Z" fill="url(#front)"/>
-      <g v-for="n in [0,13,26]" :transform="'translate(0 '+n+')'">
-       <path d="M381 60L409 46V54L381 68Z" fill="#102429"/>
-       <path d="M385 62L395 57"/><circle cx="404" cy="53" r="1.7" fill="#74ffe0" stroke="none"/>
+    <svg class="flow" viewBox="0 0 260 104" fill="none" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true">
+     <g stroke="#858da8">
+      <ellipse cx="131" cy="60" rx="115" ry="24" transform="rotate(-10 131 60)" opacity=".5" stroke-dasharray="2 5"/>
+      <path d="M61 47a17 17 0 0 0 20 23A17 17 0 0 1 61 47Z" fill="var(--gold)" stroke="none"/>
+      <path d="M66 9q0 10 8 10-8 0-8 10 0-10-8-10 8 0 8-10m136 39q0 8 7 8-7 0-7 8 0-8-7-8 7 0 7-8" fill="var(--mint)" stroke="none"/>
+      <circle cx="44" cy="86" r="2" fill="var(--violet)"/><circle cx="219" cy="26" r="2" fill="var(--gold)"/>
+      <path d="M94 83L84 34Q83 29 88 29H111L120 38H159Q164 38 165 44L170 81Z" fill="#37465a" stroke="#a6b6d0" stroke-width="1.7"/>
+      <g transform="rotate(13 138 40)" stroke="#d2c9ee" stroke-width="1.6">
+       <rect x="111" y="15" width="59" height="55" rx="4" fill="#4c4c6d"/>
+       <path d="M116 20V58M165 20V58" stroke-dasharray="3 5"/>
+       <path d="M121 15V67M160 15V67M121 42H160"/>
+       <path d="M137 22V35L147 28Z" fill="#d2c9ee"/>
       </g>
-      <path d="M343 52L367 64M343 59L367 71M343 66L367 78M343 73L367 85" stroke-opacity=".6"/>
+      <path d="M94 84L103 50Q104 46 109 46H178Q183 46 181 52L171 84Q170 89 164 89H100Q94 89 94 84Z" fill="#304840" stroke="var(--mint)" stroke-width="1.8"/>
+      <g stroke="var(--mint)" stroke-width="2">
+       <circle cx="138" cy="68" r="10"/><path d="M129 65C104 77 136 75 153 65Q163 59 147 62"/>
+      </g>
      </g>
     </svg>
     <h3>{{data.paused?'队列已暂停':'暂无传输任务'}}</h3>
@@ -77,6 +62,7 @@
     <progress :value="p.Percent" max="100"></progress>
     <div class="flex flex-wrap gap-4 muted"><span>{{bytes(p.Bytes)}} / {{bytes(p.Total)}}</span><span>{{p.MBps.toFixed(2)}} MB/s</span><span>已用 {{duration(p.Elapsed)}}</span><span>预计剩余 {{duration(p.Remaining)}}</span></div>
    </div>
+   </template>
   </section>
  </template>
 <section v-if="view==='dashboard'" class="overviewGrid">

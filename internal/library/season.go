@@ -31,6 +31,7 @@ type Season struct {
 	Aired      int             `json:"aired"`
 	Next       int             `json:"next"`
 	NextDate   string          `json:"next_date"`
+	Schedule   []tmdb.Airing   `json:"-"`
 	CaughtUp   bool            `json:"caught_up"`
 	Pending    []int           `json:"pending,omitempty"`
 	RepairIDs  []int64         `json:"repair_ids,omitempty"`
@@ -53,6 +54,7 @@ type Season struct {
 }
 
 type SeasonEpisode struct {
+	Source  string `json:"-"`
 	Lost    bool   `json:"lost,omitempty"`
 	Damaged bool   `json:"damaged,omitempty"`
 	Number  int    `json:"number"`
@@ -99,7 +101,7 @@ func Describe(k database.SeasonKey, items []Entry, c Check, archive, paused bool
 		if damaged {
 			s.RepairIDs = append(s.RepairIDs, p.Record.ID)
 		}
-		s.Episodes = append(s.Episodes, SeasonEpisode{Number: ep, Folder: p.Folder, Path: p.Record.Target, Lost: lost, Damaged: damaged})
+		s.Episodes = append(s.Episodes, SeasonEpisode{Number: ep, Folder: p.Folder, Source: p.Record.Source, Path: p.Record.Target, Lost: lost, Damaged: damaged})
 		if lost {
 			s.LostVideos = append(s.LostVideos, p.Record.ID)
 			continue
@@ -126,6 +128,7 @@ func Describe(k database.SeasonKey, items []Entry, c Check, archive, paused bool
 		upper = last
 	}
 	s.Next, s.NextDate = b.Next, b.NextDate
+	s.Schedule = b.Schedule
 	if b.Airing && !b.Ended {
 		upper = max(last, min(9999, b.Aired))
 		if s.Expected > 0 {

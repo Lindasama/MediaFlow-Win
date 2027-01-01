@@ -8,16 +8,15 @@
  nav{flex:1;min-width:0;grid-template-columns:repeat(5,minmax(0,1fr));gap:3px;padding-block:8px}
  nav a{position:relative;justify-content:center;padding:7px 0;gap:5px;font-size:13px;white-space:nowrap}
  nav a .ico{width:16px;height:16px}nav small{margin:0;padding:0 4px;font-size:10px}
- main{padding:22px 18px}h1{font-size:22px}.stat{padding:16px 14px}
+ main{padding:22px 18px}h1{font-size:22px}
 }
 @media(max-width:767px){
  :root{--gutter:15px}
  aside{display:block;padding-inline:12px}.brand{height:52px}
  nav{padding-top:0}.live{position:absolute;right:16px;top:17px;border:none}
  header{margin-bottom:17px}.actions{gap:7px}.actions button,header button{padding:0 9px;gap:5px;font-size:12px;height:34px}h1{font-size:19px}
- .stats{grid-template-columns:repeat(3,minmax(0,1fr));gap:7px}.stat{padding:13px 9px}.art{display:none}.stat>div:first-child{font-size:12px;gap:5px}.stat .ico{width:14px}.metric{font-size:23px;letter-spacing:-.4px;margin-top:7px}.metric span{margin-left:5px;font-size:11px}
  .panel{border-radius:10px}.panelTitle,.tools{padding:14px var(--gutter)}.panelTitle{min-height:52px}.transfer,.records{margin-top:14px}h2{font-size:15px;gap:6px}
- .speed{font-size:11px;gap:5px}.speed strong{font-size:15px}.idle{padding:8px 10px 24px}.flow{width:min(92%,365px)}.idle p{font-size:12px}.idle h3{font-size:15px}
+ .speed{font-size:11px;gap:5px}.speed strong{font-size:15px}.idle{padding:8px 10px 24px}.idle p{font-size:12px}.idle h3{font-size:15px}
  .tools{justify-content:space-between}.search{width:100%;order:3}
  .review .tools{grid-template-columns:auto minmax(0,1fr);gap:10px}
  .review .search{order:0}.reviewTools{grid-column:1/-1;gap:8px}
@@ -31,7 +30,6 @@
  .dialog select{padding-inline:5px}
 }
 @media(max-width:600px){
- nav a .ico{display:none}
  .dialog form{grid-template-columns:1.1fr .9fr 1fr;gap:7px}
  .dialog .query{grid-column:span 2}
  .dialog form button{padding:0 6px;gap:4px}
@@ -41,7 +39,7 @@
 @media(max-width:500px){
  nav{gap:4px 1px}
  nav a{font-size:12px;padding-block:9px 6px}
- nav small{position:absolute;right:0;top:-4px;font-size:9px;line-height:13px;background:#382f21}
+ nav small{position:absolute;right:0;top:-4px;font-size:9px;line-height:13px;background:#3f3332}
 }
 @media(max-width:440px){
  .scanTools{gap:7px}.scanTools input{padding-inline:8px}
@@ -49,9 +47,8 @@
  .scanSelection button.batchRestore{margin-left:0;flex:1 0 auto}
  .settingTabs{display:grid;grid-template-columns:repeat(3,minmax(0,1fr))}
  .settingTabs button{padding:0 4px}
- .reviewTools .ico,.stat .ico{display:none}.filters button{font-size:11px;padding-inline:6px}.speed .ico{display:none}.stat>div:first-child{font-size:11px}.metric{font-size:20px}.metric span{font-size:10px}.stat{padding-inline:10px}.idle a{display:inline-block}.host{font-size:12px}.actions .ico{width:13px}.settingTabs{gap:1px}
+ .reviewTools .ico{display:none}.filters button{font-size:11px;padding-inline:6px}.speed .ico{display:none}.idle a{display:inline-block}.host{font-size:12px}.actions .ico{width:13px}.settingTabs{gap:1px}
 }
 @media(max-width:360px){
  .filters{width:100%}.filters button{flex:1}
- .stat{padding-inline:7px}.metric{font-size:18px}
 }

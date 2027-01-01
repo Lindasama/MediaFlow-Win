@@ -7,7 +7,7 @@ const fmtBytes=n=>{
  return [n===0?'0':n.toFixed(i===0?0:2),['B','KB','MB','GB','TB','PB'][i]];
 };
 
-const pages=[overviewPage,tasksPage,scanPage,libraryPage,eventsPage,storagePage,settingsPage,sourcesPage];
+const pages=[overviewPage,schedulePage,tasksPage,scanPage,libraryPage,eventsPage,storagePage,settingsPage,sourcesPage];
 const app=Vue.createApp({
  data:()=>Object.assign({
   groups,providers,states,view:'queue',host:location.host,data:{progress:{}},stats:{},offline:false,refreshError:'',
@@ -47,6 +47,12 @@ const app=Vue.createApp({
    clearTimeout(this.typing);
    const version=++this.routeVersion;
    this.sources=null;this.savedDraft='';this.seasonSelection='';this.embyReport=null;
+   this.scheduleLoading=false;
+   if(this.view==='dashboard'){
+    this.scheduleMode='';this.scheduleChoice='';this.schedulePageIndex=0;
+    this.loadSchedule()
+   }
+   if(this.view!=='seasons')this.scheduleTarget='';
    if(this.view!=='settings'){this.cfg=null;this.proxyDraft=proxyDraft({});this.newPassword=this.repeatPassword=''}
    this.seasonsAt=0;this.seasonLimit=24;
    this.edit=null;this.editionLimit=24;this.customMap=false;this.drafts=[];
@@ -75,6 +81,7 @@ const app=Vue.createApp({
   },
   async refresh(show=false){
    const seq=++this.serial;
+   if(this.view==='dashboard'||this.view==='seasons')this.studioMinute=Math.floor(Date.now()/60000);
    clearTimeout(this.poller);
    try{
     const params=new URLSearchParams({view:this.view,page:this.page,status:this.status,q:this.keyword});
@@ -105,14 +112,17 @@ const app=Vue.createApp({
        catch{this.desktopAlerts=false;this.notify('当前浏览器不支持桌面通知',true)}
       }
      }
+     const wasTransferring=this.live.length>0;
+     if(this.view==='dashboard'&&this.lastEvent!==null&&data.last_event!==this.lastEvent)this.scheduleChanged=true;
      this.lastEvent=data.last_event;this.data=data;this.stats=data.stats
+     if(this.view==='dashboard'&&!wasTransferring&&this.live.length)this.scheduleMode=''
     }
     if(list?.hints){
      const keep=Object.fromEntries(this.chosen.filter(id=>this.hints[id]).map(id=>[id,this.hints[id]]));
      this.hints={...keep,...Object.fromEntries(list.items.map(r=>[r.id,{...list.hints[r.id],path:r.source_path}]))}
     }
     if(list&&this.view==='sources')this.sources=list;
-    else if(list&&seasons){this.tracking=list;this.seasonsAt=Date.now()}
+    else if(list&&seasons){this.tracking=list;this.seasonsAt=Date.now();this.openScheduleTarget()}
     else if(list&&editions){this.editionData=list;this.seasonsAt=Date.now()}
     else if(list&&this.view==='health'){this.health={...list,loaded:!list.running}}
     else if(list&&this.view==='exclusions'){
@@ -157,6 +167,7 @@ const app=Vue.createApp({
   async poll(){
    if(this.serviceState)return;
    if(typeof document!=='undefined'&&document.hidden&&!this.desktopAlerts){this.planPoll();return}
+   if(this.view==='dashboard'&&typeof document!=='undefined'&&!document.hidden&&Date.now()-this.scheduleAt>=(this.scheduleChanged?15000:60000))this.loadSchedule();
    await this.refresh()
   },
   visibility(){

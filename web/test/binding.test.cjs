@@ -549,6 +549,70 @@ test('overview avoids list queries and source configuration loads only on entry 
  assert.equal(paths.filter(x=>x==='/api/sources').length,2);
 });
 
+test('calendar respects Beijing days, counts seasons once, and never invents a broadcast time',()=>{
+ const s=consoleState();
+ const now=new Date('2026-12-31T18:30:00+08:00');
+ const at=(h)=>Date.parse('2026-12-31T00:00:00+08:00')/1000+h*3600;
+ s.studioMinute=Math.floor(+now/60000);
+ const show={provider:'anilist',id:42,title:'星旅',season:1};
+ s.scheduleShows=[
+  {...show,slots:[{episode:3,at:at(21)},{episode:2,at:at(17)},{episode:4,at:at(25)}]},
+  {...show,season:2,slots:[{episode:1,date:'2026-12-31'}]},
+  {...show,id:45,slots:[{episode:1,date:'2026-12-30'}]},
+  {...show,id:48,slots:[{episode:1,date:'2027-01-07'}]}
+ ];
+ const days=s.scheduleDays;
+ assert.equal(days[0].count,2);
+ assert.equal(days[0].rows.length,3);
+ assert.equal(days[0].rows[0].status,'已播 · 等待资源');
+ assert.equal(s.scheduleNext.left,'2 小时 30 分钟后放送');
+ assert.equal(days[0].rows[1].status,'待播出');
+ assert.equal(days[0].rows[2].time,'时间待定');
+ assert.equal(s.scheduleTimeline.points.length,2);
+ assert.equal(s.scheduleTimeline.aired,1);
+ assert.equal(s.scheduleTimeline.clock,'18:30');
+ assert.equal(days[1].key,'2027-01-01');
+ assert.equal(days[1].rows[0].slot.episode,4);
+ assert.equal(days[7].count,2);
+ assert.equal(days[7].rows[0].time,'日期待定');
+ assert.equal(days[7].rows[1].time,'01/07');
+ s.pickScheduleDay(days[7]);
+ assert.equal(s.scheduleTimeline,null);
+ s.pickScheduleDay(days[0]);
+ s.studioMinute=at(24)/60;
+ assert.equal(s.scheduleDay.key,'2027-01-01');
+});
+
+test('calendar separates estimates, cached times, downloads and collected episodes',()=>{
+ const s=consoleState();
+ const now=Date.parse('2026-12-31T18:30:00+08:00')/1000;
+ s.studioMinute=now/60;
+ const show={provider:'anilist',id:42,title:'星旅',season:1};
+ s.scheduleShows=[
+  {...show,slots:[
+   {episode:1,at:now-300,estimated:true},
+   {episode:2,at:now-200,download:'下载中',progress:0.642},
+   {episode:3,at:now-120,collected:true,download:'下载中'},
+   {episode:4,at:now+60,changed:true,group:'Aster',predicted:now+7200,samples:4}
+  ]},
+  {...show,id:43,stale:true,slots:[{episode:3,at:now+15}]},
+  {...show,id:44,note:'休播中',slots:[]}
+ ];
+ const rows=s.scheduleDay.rows;
+ assert.equal(rows[0].status,'放送待确认');
+ assert.equal(rows[1].status,'下载中 64%');
+ assert.equal(rows[2].status,'已入库');
+ assert.equal(rows[3].status,'缓存待更新');
+ assert.equal(rows[4].extra,'预计 20:30 到达');
+ assert.match(rows[4].hint,/Aster · 近 4 集/);
+ assert.equal(rows[4].status,'已改期');
+ assert.equal(s.scheduleTimeline.pending,1);
+ assert.equal(s.scheduleDays[7].rows[0].status,'休播中');
+ assert.equal(s.scheduleNext.label,'星旅 · 第 4 集');
+ s.goNextAiring();
+ assert.equal(s.schedulePageIndex,1);
+});
+
 test('basic settings retain advanced draft and unchanged saves bypass service reload',async()=>{
  const s=consoleState();
  s.cfg={target_type:'local',organize_rules:[{name:'OVA'}],reserve_gb:5};

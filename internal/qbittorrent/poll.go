@@ -20,6 +20,7 @@ import (
 )
 
 type torrent struct {
+	Added     int64   `json:"added_on"`
 	ETA       int64   `json:"eta"`
 	Hash      string  `json:"hash"`
 	Name      string  `json:"name"`

@@ -37,7 +37,11 @@ func (a *App) seasons(w http.ResponseWriter, r *http.Request) {
 		fail(w, 500, err)
 		return
 	}
-	respond(w, 200, object{"items": rows, "archive": a.cfg.AutoArchive, "upgrade": a.cfg.AutoUpgradeBD, "paused": a.queue.Paused(), "legacy": a.cfg.Layout == "legacy"})
+	if r.URL.Query().Get("calendar") == "1" {
+		respond(w, 200, object{"items": a.queue.Calendar(rows)})
+		return
+	}
+	respond(w, 200, object{"items": rows, "calendar": a.queue.Calendar(rows), "archive": a.cfg.AutoArchive, "upgrade": a.cfg.AutoUpgradeBD, "paused": a.queue.Paused(), "legacy": a.cfg.Layout == "legacy"})
 }
 
 func (a *App) recheckSeason(w http.ResponseWriter, r *http.Request) {

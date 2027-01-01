@@ -1,0 +1,53 @@
+   <div v-if="showingSchedule" class="agenda">
+    <div v-if="scheduleError" class="airEmpty" role="status">
+     <span>放送日历加载失败，{{scheduleError}}</span>
+     <button :disabled="scheduleLoading" @click="loadSchedule">重新加载</button>
+    </div>
+    <div v-else-if="!scheduleShows.length" class="airEmpty">
+     <span v-if="scheduleLoading">正在读取追番记录…</span>
+     <template v-else>
+      <strong>暂无在追番剧</strong>
+      <span>日历只显示 Serial 中仍在连载的番剧。放送信息未确认时，可到<a href="#seasons">追番管理</a>复查本季。</span>
+     </template>
+    </div>
+    <template v-else>
+     <div class="airDays" role="group" aria-label="未来七天的放送日期">
+      <button v-for="d in scheduleDays" :key="d.key" :aria-pressed="d.key===scheduleDay.key" @click="pickScheduleDay(d)">
+       <span>{{d.label}} <small v-if="d.date">{{d.date}}</small></span><b>{{d.count}} 部</b>
+      </button>
+     </div>
+     <div class="airTimeline" v-if="scheduleTimeline">
+      <span>北京时间 {{scheduleTimeline.today?scheduleTimeline.clock:scheduleDay.date}}</span>
+      <div class="airScale" aria-hidden="true">
+       <span>00:00</span>
+       <div>
+        <i v-for="(p,i) in scheduleTimeline.points" :key="i" :title="p.label" :class="{aired:p.aired}" :style="{left:p.position}"></i>
+        <b v-if="scheduleTimeline.today" :style="{left:scheduleTimeline.position}"></b>
+       </div>
+       <span>24:00</span>
+      </div>
+      <span>已播 {{scheduleTimeline.aired}} · 待播 {{scheduleTimeline.points.length-scheduleTimeline.aired-scheduleTimeline.pending}}<template v-if="scheduleTimeline.pending"> · 待确认 {{scheduleTimeline.pending}}</template><template v-if="scheduleDay.rows.length>scheduleTimeline.points.length"> · 时间待定 {{scheduleDay.rows.length-scheduleTimeline.points.length}}</template></span>
+     </div>
+     <div class="airRail" v-if="scheduleRows.length">
+      <div class="airCards">
+       <button v-for="row in scheduleRows" :key="seasonKey(row.show)+'/'+row.slot?.episode" @click="visitSeason(row.show)"
+        :title="row.hint">
+        <span class="airPoster"><ico name="film"></ico>
+         <img v-if="row.show.poster_id" :key="row.show.poster_id" :src="'/api/records/'+row.show.poster_id+'/poster'" decoding="async" alt="" @error="$event.target.hidden=true">
+        </span>
+        <span class="airInfo">
+         <span class="airTime"><ico name="clock"></ico>{{row.time}}<small :class="{collected:row.slot?.collected}">{{row.status}}</small></span>
+         <strong>{{row.show.title}}</strong>
+         <span class="airMeta">第 {{row.show.season}} 季<template v-if="row.slot"> · 第 {{row.slot.episode}} 集</template><template v-if="row.extra"> · {{row.extra}}</template></span>
+        </span>
+       </button>
+      </div>
+      <div class="airPager" v-if="schedulePages>1">
+       <button :disabled="!scheduleIndex" aria-label="上一组放送" @click="schedulePageIndex=scheduleIndex-1">‹</button>
+       {{scheduleIndex+1}} / {{schedulePages}}
+       <button :disabled="scheduleIndex+1===schedulePages" aria-label="下一组放送" @click="schedulePageIndex=scheduleIndex+1">›</button>
+      </div>
+     </div>
+     <div v-else class="airEmpty">{{scheduleDay.label}}没有在追番剧放送</div>
+    </template>
+   </div>

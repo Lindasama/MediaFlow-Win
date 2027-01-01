@@ -16,9 +16,9 @@
   <section class="panel mfTools trackingCalendar" :class="{noShows:!calendar.length&&!downloads}">
    <div class="mfLine"><h2>放送日历</h2><button v-if="data.qb_mode?.startsWith('webui')" :disabled="busy" @click="getDownloads">{{downloads?'刷新下载状态':'对照 qBittorrent'}}</button></div>
    <div class="mfCalendar" v-if="calendar.length">
-    <button v-for="s in calendar" :key="seasonKey(s)" @click="seasonQuery=s.title;seasonLimit=24;seasonFilter='all'"><strong>{{weekday(s.next_date)}} · E{{s.next}}</strong><span>{{s.title}}</span></button>
+    <button v-for="s in calendar" :key="seasonKey(s)" @click="seasonQuery=s.title;seasonLimit=24;seasonFilter='all'"><strong>{{weekday(s.next_date)}} {{s.clock}} · E{{s.next}}</strong><span>{{s.title}}</span></button>
    </div>
-   <p v-else class="sub">复查本季后，将在这里显示有下次放送日期的番剧。</p>
+   <p v-else class="sub">暂时没有已排期的在追番剧。后台会自动更新连载目录中的放送信息。</p>
    <template v-if="downloads">
     <div class="mfLine"><span>{{date(downloads.at)}} · {{downloads.items.length}} 个符合当前分类和映射的下载</span><a v-if="downloads.url" :href="downloads.url" rel="noreferrer" target="_blank">打开 WebUI ↗</a><input type="search" v-model="downloadQuery" aria-label="筛选下载" placeholder="筛选下载任务"></div>
     <div class="mfList"><div class="mfLine" v-for="(d,j) in downloadRows" :key="j"><span class="path">{{d.name}}</span><span>{{(100*d.progress).toFixed(1)}}% · {{downloadState(d)}}</span></div></div>

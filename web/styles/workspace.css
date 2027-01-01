@@ -7,9 +7,9 @@
 .pageTabs a span,.sourceItem small{font-size:11px;border-radius:5px;padding:2px 6px;background:#e3ad521a;color:var(--gold)}
 .settingsMode{justify-content:space-between;gap:10px 18px;margin:0 0 16px;flex-wrap:wrap}
 .settingsMode>span{font-size:13px;color:var(--muted)}
-.modeSwitch{gap:3px;padding:4px;border-radius:10px;background:#0d1117;border:1px solid var(--line)}
+.modeSwitch{gap:3px;padding:4px;border-radius:10px;background:var(--field);border:1px solid var(--line)}
 .modeSwitch button{height:31px;padding:0 16px;font-size:13px;background:none;color:var(--muted);border:0}
-.modeSwitch button[aria-pressed=true]{background:#183833;color:var(--mint);font-weight:600}
+.modeSwitch button[aria-pressed=true]{background:var(--selected);color:var(--mint);font-weight:600}
 .overviewGrid,.sourceTargets{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:18px}
 .overviewGrid,.targetSummary{margin-top:20px}
 .overviewCard{min-width:0;display:flex;flex-direction:column;gap:16px;padding:21px var(--gutter);overflow-wrap:anywhere}
@@ -28,9 +28,9 @@
 .routeRows>div{display:grid;grid-template-columns:82px 1fr;gap:12px;line-height:1.65}
 .routeRows strong,.sourceItem strong{font-weight:500;min-width:0;overflow-wrap:anywhere}
 .routeRows span,.sourceItem span{color:var(--muted)}
-.sourceItem{display:grid;gap:7px;border-radius:9px;background:#10151c;border:1px solid var(--line);padding:13px 16px;min-width:0;font-size:13px}
+.sourceItem{display:grid;gap:7px;border-radius:9px;background:var(--field);border:1px solid var(--line);padding:13px 16px;min-width:0;font-size:13px}
 .sourceTargets{gap:10px;grid-template-columns:repeat(auto-fit,minmax(min(100%,235px),1fr))}
-.sourceItem small{margin-left:6px;background:#1b3636;color:var(--mint)}
+.sourceItem small{margin-left:6px;background:var(--selected);color:var(--mint)}
 .sourcesGrid .overviewCard{justify-content:flex-start}
 .sourcesGrid .routeRows{margin:0}
 .overviewCard .sub{margin:0;font-size:13px;line-height:1.7}
@@ -40,11 +40,11 @@
  .live{position:absolute;right:18px;top:19px;border:none}
  nav{grid-template-columns:repeat(7,minmax(0,1fr));padding-top:0}
  nav a{font-size:12px;gap:5px}
- nav small{position:absolute;right:0;top:-4px;line-height:14px}
+ nav small{position:absolute;right:0;top:-4px;line-height:14px;background:#493a35;color:var(--gold)}
 }
 @media(max-width:767px){
- nav{grid-template-columns:repeat(4,minmax(0,1fr));gap:3px}
- nav a{height:34px;padding:6px 0}
+ nav{gap:2px}
+ nav a{height:52px;flex-direction:column;font-size:clamp(10px,2.8vw,12px);gap:4px;padding:4px 0}
  .pageTabs{gap:18px;margin:0 0 15px}
  .pageTabs a{font-size:13px;padding:7px 0 10px;gap:4px}
  .overviewCard{gap:13px;padding:16px var(--gutter)}
@@ -66,6 +66,6 @@
 
 .brand{gap:8px;white-space:nowrap;padding-inline:7px;font:720 23px/1 "Segoe UI Variable Display","Segoe UI",sans-serif;letter-spacing:-.055em}
 .brand img{flex:none;width:35px;height:35px;object-fit:contain}
-.brand small{font:550 14px/1.15 "Microsoft YaHei UI",sans-serif;color:#95e6d7;letter-spacing:.06em;border-left:1px solid #36544f;padding-left:10px;margin:3px 0 0 3px}
+.brand small{font:550 14px/1.15 "Microsoft YaHei UI",sans-serif;color:var(--mint);letter-spacing:.06em;border-left:1px solid #36544f;padding-left:10px;margin:3px 0 0 3px}
 @media(max-width:960px){.brand{font-size:21px;padding-inline:1px}.brand img{width:31px;height:31px}.brand small{font-size:13px;margin-left:1px}}
 @media(max-width:350px){.brand{font-size:19px;gap:5px}}@media(min-width:961px) and (max-width:1120px){.brand{gap:6px;font-size:20px;padding-inline:3px}.brand img{width:30px;height:30px}.brand small{font-size:13px;margin-left:1px;padding-left:7px}}

@@ -1,7 +1,12 @@
 'use strict';
 const overviewPage = {
- state:()=>({}),
+ state:()=>({studioMinute:Math.floor(Date.now()/60000)}),
  computed:{
+  studioDate(){
+   const now=new Date(this.studioMinute*60000),hour=now.getHours();
+   const greeting=hour<5||hour>=18?'晚上好':hour<9?'早上好':hour<11?'上午好':hour<14?'中午好':'下午好';
+   return {greeting,date:now.toLocaleDateString('zh-CN',{month:'long',day:'numeric'}),weekday:now.toLocaleDateString('zh-CN',{weekday:'long'})}
+  },
   services(){const local=this.data.target_type==='local';return [{name:local?'本地磁盘':'NAS 存储',icon:local?'desktop':'nas',on:this.data.destination},{name:providers[this.data.metadata_order?.[0]||this.data.provider]||'TMDB',icon:'film',on:this.data.metadata_ready},{name:'Emby',icon:'play',on:this.data.emby}]},
   cards(){
    const [value,unit]=fmtBytes(this.stats.bytes||0);

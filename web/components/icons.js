@@ -1,5 +1,6 @@
 'use strict';
 const icons = {
+ calendar:'M5 5h14a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2M3 10h18M8 3v4M16 3v4M8 14h1m3 0h1m3 0h1M8 17h1m3 0h1',
  rows:'M4 5h16M4 12h16M4 19h16',
  exclusions:'M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0 M5.6 5.6l12.8 12.8',
  health:'M3 12h5l3-8 4 16 3-8h3 M4 7V4h3 M17 20h3v-3',

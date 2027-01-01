@@ -29,7 +29,7 @@ test('console aligns actions, checkboxes and form controls across breakpoints', 
   ];
   page.on('console',m=>{if(m.type()==='error'&&/TypeError|ReferenceError|SyntaxError/.test(m.text()))errors.push(m.text())});
   const data = {
-    '/api/dashboard':{stats:{review:120},tray_status:{state:'ready'}, unread:35, destination:'D:\\Media', progress:{}},
+    '/api/dashboard':{stats:{review:120,today:218,bytes:1023.97*1024**4},tray_status:{state:'ready'}, unread:35, destination:'D:\\Media', progress:{}},
     '/api/sources':{mode:'webui_auto',layout:'categorized',paths:['D:/Anime',file],targets:{Serial:'D:/AnimeLibrary'},categories:['anime'],mappings:[{remote:'/remote',local:'D:/Anime'}]},
     '/api/seasons':{items:[
       {id:12,poster_id:31,season:1,title:'星旅',provider:'tmdb',broadcast:'连载中',collected:8,expected:12,missing:[2,3],duplicates:[],folders:{Serial:8},episodes:[],reason:'等待补齐'},
@@ -55,9 +55,11 @@ test('console aligns actions, checkboxes and form controls across breakpoints', 
     '/api/data/status':{revision:'abcd1234',counts:{},migration:{counts:{}},cache:{bytes:0,limit:256}},
     '/api/backups':{items:[{id:'example.mfb',size:2048}]}
   };
+  let schedule=[];
   await page.route('**/*', route => {
     const url = new URL(route.request().url());
     const name = url.pathname.slice(1) || 'index.html';
+    if(url.pathname==='/api/seasons'&&url.searchParams.has('calendar'))return route.fulfill({json:{items:schedule}});
     if (url.pathname==='/api/records/31/poster'||url.pathname==='/favicon.png'){
       return route.fulfill({path:require('node:path').join(__dirname,'../../internal/deploy/mediaflow.png')});
     }
@@ -90,7 +92,7 @@ test('console aligns actions, checkboxes and form controls across breakpoints', 
         if (!r.width || !r.height) throw new Error('Missing control: '+selector);
         return {left:r.left, right:r.right, top:r.top, height:r.height, center:r.top+r.height/2};
       }
-      const overflow = [...document.querySelectorAll('html,aside,nav,.panel,.scanTools,.tablewrap,.reviewTools,.reviewActions')]
+      const overflow = [...document.querySelectorAll('html,aside,nav,nav a,.panel,.stat,.scanTools,.tablewrap,.reviewTools,.reviewActions')]
         .filter(el => el.scrollWidth > el.clientWidth+1).map(el => el.className || el.tagName);
       return {overflow, offsets:pairs.map(([a,b,axis]) => pos(a)[axis]-pos(b)[axis])};
     }, pairs);
@@ -102,7 +104,69 @@ test('console aligns actions, checkboxes and form controls across breakpoints', 
   await page.goto('http://localhost/');
   await page.locator('.queueStrip').waitFor();
   assert.equal(await page.locator('nav a').count(),7);
-  for(const width of widths)await check(width,[]);
+  assert.deepEqual(await page.locator('.stat').evaluateAll(links=>links.map(a=>a.hash)),['#history','#review','#history']);
+  await page.locator('.studio').evaluate(async el=>{
+    const background=getComputedStyle(el,'::before').backgroundImage;
+    const img=new Image();
+    img.src=JSON.parse(background.slice(4,-1));
+    await img.decode();
+  });
+  for(const width of [...widths,500,501,660,661,961,1920]){
+    await check(width,[]);
+    assert.equal(await page.getByRole('link',{name:/整理任务/}).count(),1);
+  }
+  // Test fixed viewport heights, not a screenshot stretched to fit the page.
+  async function checkDashboardHeight(width,height){
+    await page.setViewportSize({width,height});
+    const fits=await page.evaluate(()=>{
+      const doc=document.scrollingElement;
+      return doc.scrollHeight===doc.clientHeight &&
+        [...document.querySelectorAll('.studio,.transfer,.overviewCard')].every(el=>
+          el.scrollHeight<=el.clientHeight+1 && el.getBoundingClientRect().bottom<=doc.clientHeight);
+    });
+    assert.ok(fits,'Dashboard overflow at '+width+'x'+height);
+  }
+  await page.locator('.idle').waitFor();
+  for(const [w,h] of [[1918,944],[1920,900],[1536,768],[1366,720],[1280,680]])await checkDashboardHeight(w,h);
+  await page.getByRole('button',{name:/放送日历/}).click();
+  await page.getByText('暂无在追番剧').waitFor();
+  const at=await page.evaluate(()=>Math.floor(Date.now()/1000));
+  const show={provider:'tmdb',id:12,season:1,title:'星旅',poster_id:31,slots:[{episode:9,date:'2027-03-15',at,source:'AniList',predicted:at+7200,samples:4,group:'Aster'}]};
+  data['/api/seasons'].calendar=[show];
+  schedule=[show,...[21,22,23].map(id=>({...show,id,title:'长标题'.repeat(20)})),{...show,id:24,slots:[]}];
+  await page.reload();
+  await page.locator('.airCards').waitFor();
+  assert.equal(await page.locator('.airDays button').count(),8);
+  for(const width of [...widths,961,1121,1451])await check(width,[]);
+  for(const [w,h] of [[1918,944],[1366,720],[1280,680]])await checkDashboardHeight(w,h);
+  await page.getByRole('button',{name:'下一组放送'}).click();
+  assert.equal(await page.locator('.airCards button').count(),1);
+  await page.locator('.airDays button').last().click();
+  await page.getByText('日期待定',{exact:false}).waitFor();
+  await page.locator('.airDays button').nth(1).click();
+  await page.getByText(/没有在追番剧放送/).waitFor();
+  await page.locator('.airDays button').first().click();
+  await page.locator('.airCards button',{hasText:'星旅'}).click();
+  await page.getByRole('dialog',{name:'星旅 追番详情'}).waitFor();
+  await page.getByText('分集排期与下载状态 · 北京时间').click();
+  await page.getByText(/Aster · 近 4 集/).waitFor();
+  await page.keyboard.press('Escape');
+  await page.getByLabel('搜索追番').fill('');
+  await page.click('nav a[href="#dashboard"]');
+  const task={Target:file,Status:'TRANSFERRING',Percent:50,Phase:'正在传输',MBps:12,Total:10000,Bytes:5000,Elapsed:1e9,Remaining:1e9};
+  data['/api/dashboard'].progress={1:task,2:task};
+  await page.reload();
+  await page.locator('.running').nth(1).waitFor();
+  await checkDashboardHeight(1918,944);
+  await checkDashboardHeight(1366,720);
+  await page.setViewportSize({width:1280,height:480});
+  await page.evaluate(()=>window.scrollTo(0,document.scrollingElement.scrollHeight));
+  assert.ok(await page.evaluate(()=>scrollY>0 && document.querySelector('.overviewGrid').getBoundingClientRect().bottom<=innerHeight+1));
+  data['/api/dashboard'].progress={};
+  await page.setViewportSize({width:1440,height:800});
+  await page.locator('.stat.gold').press('Enter');
+  await page.waitForURL('**/#review');
+  await page.click('nav a[href="#dashboard"]');
   await page.locator('.queueStrip a').last().click();
   await page.locator('.filters .picked',{hasText:'失败'}).waitFor();
   await page.click('nav a[href="#sources"]');

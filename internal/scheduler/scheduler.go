@@ -13,12 +13,15 @@ import (
 	"mediaflow/internal/config"
 	"mediaflow/internal/database"
 	"mediaflow/internal/emby"
+	"mediaflow/internal/library"
 	"mediaflow/internal/qbittorrent"
+	"mediaflow/internal/schedule"
 	"mediaflow/internal/tmdb"
 	"mediaflow/internal/transfer"
 )
 
 type Scheduler struct {
+	calendar               *schedule.Planner
 	library                libraryJobs
 	prepareRepair          transfer.PrepareRepair
 	slots                  chan struct{}
@@ -74,6 +77,7 @@ func New(cfg config.Config, db *database.Store) (*Scheduler, error) {
 	}
 	s.push = engine.TryTransferRecord
 	s.engine = engine
+	s.calendar = schedule.New(cfg, db, scraper)
 	s.broadcast = scraper.SeasonBroadcast
 	s.freshBroadcast = scraper.RecheckBroadcast
 	if cfg.EmbyURL != "" || cfg.EmbyKey != "" {
@@ -262,6 +266,10 @@ func (s *Scheduler) Seasons(ctx context.Context) ([]transfer.Season, error) {
 	return s.engine.Seasons(ctx, s.db, s.Paused())
 }
 
+func (s *Scheduler) Calendar(rows []transfer.Season) []library.CalendarSeason {
+	return s.calendar.Calendar(rows)
+}
+
 func (s *Scheduler) ChangeEdition(ctx context.Context, id int64, v transfer.EditionAction) error {
 	if s.engine == nil {
 		return errors.New("请先配置媒体库")
@@ -277,7 +285,11 @@ func (s *Scheduler) Recheck(ctx context.Context, k database.SeasonKey) error {
 		return errors.New("另一个季正在复查，请稍后再试")
 	}
 	defer s.rechecking.Unlock()
-	return s.engine.Recheck(ctx, s.db, k, s.freshBroadcast, s.refresh, s.Paused)
+	err := s.engine.Recheck(ctx, s.db, k, s.freshBroadcast, s.refresh, s.Paused)
+	if err == nil {
+		s.calendar.Wake()
+	}
+	return err
 }
 
 func (s *Scheduler) MaintenanceWarning() string {
@@ -390,6 +402,8 @@ func (s *Scheduler) Run(ctx context.Context) error {
 	}
 	maintenanceDone := make(chan struct{})
 	go func() { defer close(maintenanceDone); s.maintenanceLoop(work) }()
+	calendarDone := make(chan struct{})
+	go func() { defer close(calendarDone); s.calendar.Run(work, s.Seasons) }()
 	if s.scrape != nil {
 		s.dispatch(work)
 	} else {
@@ -399,6 +413,7 @@ func (s *Scheduler) Run(ctx context.Context) error {
 	s.CloseLibraryJobs()
 	<-scanDone
 	<-maintenanceDone
+	<-calendarDone
 	if stopRefresh != nil {
 		stopRefresh()
 		return <-flushed

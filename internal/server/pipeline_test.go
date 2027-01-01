@@ -20,6 +20,7 @@ import (
 	"mediaflow/internal/cache"
 	"mediaflow/internal/config"
 	"mediaflow/internal/database"
+	lib "mediaflow/internal/library"
 	"mediaflow/internal/parser"
 	"mediaflow/internal/scheduler"
 	"mediaflow/internal/tmdb"
@@ -86,6 +87,7 @@ func testWebUIPipeline(t *testing.T, repair bool) {
 		}
 	}
 	var omitSecond atomic.Bool
+	var publishing atomic.Bool
 	var queries atomic.Int32
 	updates := make(chan string, 1)
 	remote := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -94,6 +96,14 @@ func testWebUIPipeline(t *testing.T, repair bool) {
 			http.SetCookie(w, &http.Cookie{Name: "SID", Value: "session", Path: "/"})
 			w.WriteHeader(204)
 		case "/api/v2/torrents/info":
+			// Only the independent calendar may inspect unfinished downloads,
+			// and only after this test has released the publication queue.
+			if r.Method == "GET" && r.URL.RawQuery == "filter=all" && publishing.Load() {
+				if _, err := fmt.Fprint(w, `[{"name":"星旅.S01E03.mkv","state":"downloading","progress":0.64,"content_path":"/downloads/星旅.S01E03.mkv"}]`); err != nil {
+					t.Error(err)
+				}
+				return
+			}
 			if r.Method != "GET" || r.URL.Query().Get("filter") != "completed" {
 				t.Error("expected completed downloads only")
 			}
@@ -159,6 +169,20 @@ func testWebUIPipeline(t *testing.T, repair bool) {
 		t.Fatal(err)
 	}
 	seedPreviewSeries(t, c)
+	// Seed the read-only calendar cache separately from the scraper. Block
+	// any outbound request through the same strict local proxy as before.
+	now := time.Now()
+	next := now.Add(time.Hour)
+	cached, err := json.Marshal(map[string]any{
+		"Checked": now, "Due": next, "Airing": true,
+		"Events": []lib.CalendarSlot{{Airing: tmdb.Airing{Episode: 3, Date: next.In(tmdb.Beijing).Format(time.DateOnly), At: next.Unix()}, Source: "AniList"}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = base.db.SaveSettings(context.Background(), map[string]string{"airing:v1:tmdb:4:1": string(cached)}); err != nil {
+		t.Fatal(err)
+	}
 	q, err := scheduler.New(c, base.db)
 	if err != nil {
 		t.Fatal(err)
@@ -239,6 +263,10 @@ func testWebUIPipeline(t *testing.T, repair bool) {
 	if rows, err := base.db.Pending(ctx); err != nil || len(rows) != 2 {
 		t.Fatal("paused queue", rows, err)
 	}
+	if got := request(t, a, "GET", "/api/seasons?calendar=1", "", 200); strings.TrimSpace(got) != `{"items":[]}` {
+		t.Fatal("unpublished season appeared in calendar", got)
+	}
+	publishing.Store(true)
 	request(t, a, "POST", "/api/queue", `{"paused":false}`, 200)
 	history := func() []database.Record {
 		t.Helper()
@@ -281,6 +309,25 @@ func testWebUIPipeline(t *testing.T, repair bool) {
 	sub := strings.TrimSuffix(targets[1], ".mkv") + ".zh.srt"
 	checkFile(sub, "字幕一")
 	assertLibraryState(t, a, 2, 0)
+	waitUntil := time.Now().Add(3 * time.Second)
+	for {
+		var cal struct{ Items []lib.CalendarSeason }
+		raw := request(t, a, "GET", "/api/seasons?calendar=1", "", 200)
+		if err := json.Unmarshal([]byte(raw), &cal); err != nil {
+			t.Fatal(err)
+		}
+		if len(cal.Items) == 1 && cal.Items[0].Tracking == "online" {
+			slots := cal.Items[0].Slots
+			if len(slots) != 1 || slots[0].Episode != 3 || slots[0].At != next.Unix() || slots[0].Download != "下载中" || slots[0].Progress != 0.64 || strings.Contains(raw, ".mkv") {
+				t.Fatal("incorrect schedule", raw)
+			}
+			break
+		}
+		if time.Now().After(waitUntil) {
+			t.Fatal("calendar not activated after publication", raw)
+		}
+		time.Sleep(25 * time.Millisecond)
+	}
 	for _, kind := range []string{"history", "csv"} {
 		exported := request(t, a, "GET", "/api/data/export?kind="+kind, "", 200)
 		if strings.Count(exported, "COMPLETED") != 2 || strings.Contains(exported, ".mkv") || strings.Contains(exported, "local-tmdb") || strings.Contains(exported, "local-emby") {

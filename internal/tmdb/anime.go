@@ -282,7 +282,7 @@ func (p animeCatalog) Resolve(ctx context.Context, f parser.Filename, id int) (p
 	if f.MediaType == "tv" {
 		ep := &Episode{Number: f.Episode, Season: f.Season}
 		if provider == "bangumi" {
-			if err = c.bgmEpisode(ctx, id, ep, item.format); err != nil {
+			if err = c.bgmEpisode(ctx, id, ep, item.format, &m.Broadcast); err != nil {
 				return f, m, err
 			}
 		} else if item.count > 0 && f.Episode > item.count {

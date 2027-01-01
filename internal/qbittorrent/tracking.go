@@ -5,24 +5,34 @@ import (
 	"encoding/json"
 	"errors"
 	"mediaflow/internal/config"
+	"mediaflow/internal/database"
 	"mediaflow/internal/parser"
 	"net/http"
 	"strings"
 )
 
 type Download struct {
-	Provider string  `json:"provider,omitempty"`
-	ID       int     `json:"id,omitempty"`
-	Name     string  `json:"name"`
-	Path     string  `json:"-"`
-	State    string  `json:"state"`
-	Progress float64 `json:"progress"`
-	ETA      int64   `json:"eta"`
-	Ready    bool    `json:"ready"`
-	Episode  int     `json:"episode,omitempty"`
-	Season   int     `json:"season,omitempty"`
-	Title    string  `json:"title,omitempty"`
-	Status   string  `json:"status,omitempty"`
+	SeriesKey string  `json:"-"`
+	Special   string  `json:"-"`
+	Added     int64   `json:"-"`
+	Group     string  `json:"-"`
+	Provider  string  `json:"provider,omitempty"`
+	ID        int     `json:"id,omitempty"`
+	Name      string  `json:"name"`
+	Path      string  `json:"-"`
+	State     string  `json:"state"`
+	Progress  float64 `json:"progress"`
+	ETA       int64   `json:"eta"`
+	Ready     bool    `json:"ready"`
+	Episode   int     `json:"episode,omitempty"`
+	Season    int     `json:"season,omitempty"`
+	Title     string  `json:"title,omitempty"`
+	Status    string  `json:"status,omitempty"`
+}
+
+// SingleVideo excludes packs, directories and subtitle-only downloads.
+func (d Download) SingleVideo() bool {
+	return video(d.Path) && d.Episode > 0 && d.Season > 0 && d.Special == ""
 }
 
 func Tracking(ctx context.Context, c config.Config) ([]Download, error) {
@@ -60,9 +70,15 @@ func Tracking(ctx context.Context, c config.Config) ([]Download, error) {
 		if !ok {
 			continue
 		}
-		row := Download{Name: t.Name, State: t.State, Path: path, Progress: t.Progress, ETA: t.ETA, Ready: t.ready()}
+		row := Download{Name: t.Name, State: t.State, Path: path, Progress: t.Progress, ETA: t.ETA, Ready: t.ready(), Added: t.Added}
 		if f, err := parser.ParseAnimeFilename(path, c.Replacements); err == nil {
 			row.Title, row.Episode, row.Season = f.Title, f.Episode, f.Season
+			row.Group, row.Special = f.Group, f.Special
+			if row.SingleVideo() {
+				if series, err := database.SeriesFor(path, f); err == nil {
+					row.SeriesKey = series.Key
+				}
+			}
 		}
 		out = append(out, row)
 	}

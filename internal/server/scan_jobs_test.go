@@ -195,6 +195,9 @@ func TestSelectionRaceRollsBack(t *testing.T) {
 
 func TestSeasonRequestValidation(t *testing.T) {
 	a := testApp(t)
+	if body := request(t, a, "GET", "/api/seasons?calendar=1", "", 200); strings.TrimSpace(body) != `{"items":[]}` {
+		t.Fatal(body)
+	}
 	if body := request(t, a, "GET", "/api/seasons", "", 200); !strings.Contains(body, `"items":[]`) {
 		t.Fatal(body)
 	}

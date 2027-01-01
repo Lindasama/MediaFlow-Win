@@ -20,7 +20,7 @@ import (
 
 func TestAnimeSources(t *testing.T) {
 	const subject = `{"id":42,"type":2,"platform":"TV","name_cn":"星旅","name":"星の旅","date":"2021-03-01","summary":"动画简介"}`
-	const media = `{"id":42,"format":"TV","episodes":12,"title":{"native":"星の旅","english":"Journey"},"startDate":{"year":2021,"month":3,"day":1},"description":"Hello<br>world","bannerImage":"https://untrusted.invalid/cover"}`
+	const media = `{"id":42,"format":"TV","status":"RELEASING","nextAiringEpisode":{"episode":6,"airingAt":4102444800},"episodes":12,"title":{"native":"星の旅","english":"Journey"},"startDate":{"year":2021,"month":3,"day":1},"description":"Hello<br>world","bannerImage":"https://untrusted.invalid/cover"}`
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Query().Has("api_key") || r.Header.Get("Authorization") != "" || !strings.HasPrefix(r.UserAgent(), "RinSort/") {
 			t.Error("unexpected headers or credentials")
@@ -42,7 +42,7 @@ func TestAnimeSources(t *testing.T) {
 			if r.URL.Query().Get("subject_id") != "42" || r.URL.Query().Get("type") != "0" {
 				t.Error("wrong episode request")
 			}
-			body = `{"total":1,"data":[{"id":88,"sort":1,"ep":1,"name_cn":"起点","airdate":"2021-03-01"}]}`
+			body = `{"total":2,"data":[{"id":88,"sort":1,"ep":1,"name_cn":"起点","airdate":"2021-03-01"},{"id":89,"ep":2,"airdate":"2999-01-01"}]}`
 		case "/graphql":
 			var req struct {
 				Query     string
@@ -102,6 +102,9 @@ func TestAnimeSources(t *testing.T) {
 		}
 	}()
 	show := readNFO(t, p, "tvshow.nfo")
+	if b := p.Metadata.Broadcast; len(b.Schedule) != 1 || b.Schedule[0].Episode != 2 || b.NextDate != "2999-01-01" {
+		t.Fatal("missing schedule from the already fetched Bangumi episode page", b)
+	}
 	ep := readNFO(t, p, "星旅 - S01E01.nfo")
 	if show.TMDBID != 0 || show.Unique == nil || show.Unique.Type != "bangumi" || show.Unique.Value != 42 || ep.Title != "起点" || ep.Unique == nil || ep.Unique.Value != 88 {
 		t.Fatal(show, ep)
@@ -128,6 +131,9 @@ func TestAnimeSources(t *testing.T) {
 		}
 	}()
 	show = readNFO(t, q, "tvshow.nfo")
+	if b := q.Metadata.Broadcast; len(b.Schedule) != 1 || b.Schedule[0].At != 4102444800 || b.Schedule[0].Episode != 6 {
+		t.Fatal("missing AniList timestamp", b)
+	}
 	ep = readNFO(t, q, "星の旅 - S02E05.nfo")
 	if show.Unique == nil || show.Unique.Type != "anilist" || show.TMDBID != 0 || ep.Unique != nil || ep.Title != "第 5 集" || q.Metadata.FanartURL != "" {
 		t.Fatal(show, ep)

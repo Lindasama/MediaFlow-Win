@@ -153,6 +153,7 @@ func (s *Scheduler) process(ctx context.Context, j *job) (bool, error) {
 	s.refresh(result.Library)
 	if t.Type == "tv" && t.Season > 0 && t.MetadataID > 0 {
 		s.maintain(ctx, database.SeasonKey{Provider: t.Provider, ID: t.MetadataID, Season: t.Season}, func(context.Context, string, int, int) (tmdb.Broadcast, error) { return p.Metadata.Broadcast, nil })
+		s.calendar.Wake()
 	}
 	return true, nil
 }

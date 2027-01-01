@@ -12,7 +12,29 @@ const libraryPage = {
  downloads:null,downloadQuery:'',rebind:null
  }),
  computed:{
-  calendar(){return this.tracking.items.filter(s=>s.next_date).sort((a,b)=>a.next_date.localeCompare(b.next_date))},
+  seasonPlans(){
+   const plans=new Map(),now=this.studioMinute*60;
+   for(const show of this.tracking.calendar||[]){
+    const slots=show.slots.filter(slot=>!slot.collected).map(slot=>{
+     const date=slot.at?airBeijing(slot.at).slice(0,10):slot.date;
+     const status=airStatus(show,slot,now,date===airBeijing(now).slice(0,10));
+     const time=slot.at?(slot.estimated?'约 ':'')+airClock(slot.at):'时间待定';
+     const details=airDetail(show,slot,now).hint.split('\n').slice(2).join(' · ');
+     return {date,time,episode:slot.episode,status,details,at:slot.at||0}
+    }).sort((a,b)=>a.date.localeCompare(b.date)||a.at-b.at||a.episode-b.episode);
+    plans.set(this.seasonKey(show),{slots,note:show.note})
+   }
+   return plans
+  },
+  calendar(){
+   if(!this.tracking.calendar)return this.tracking.items.filter(s=>s.next_date).sort((a,b)=>a.next_date.localeCompare(b.next_date));
+   const shows=[];
+   for(const s of this.tracking.items){
+    const slot=this.seasonPlans.get(this.seasonKey(s))?.slots.find(e=>e.at?e.at>this.studioMinute*60:e.date>=airBeijing(this.studioMinute*60).slice(0,10));
+    if(slot)shows.push({...s,next_date:slot.date,next:slot.episode,clock:slot.time})
+   }
+   return shows.sort((a,b)=>a.next_date.localeCompare(b.next_date)||a.clock.localeCompare(b.clock))
+  },
   downloadRows(){return (this.downloads?.items||[]).filter(d=>[d.name,d.title].join(' ').toLowerCase().includes(this.downloadQuery.toLowerCase()))},
   selectedSeason(){return this.seasonSelection&&this.tracking.items.find(s=>this.seasonKey(s)===this.seasonSelection)},
   seasonRows(){
