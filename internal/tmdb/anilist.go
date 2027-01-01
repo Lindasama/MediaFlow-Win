@@ -9,7 +9,7 @@ import (
 	"time"
 )
 
-const aniQuery = `query MediaFlow($search:String,$id:Int){
+const aniQuery = `query RinSort($search:String,$id:Int){
  Page(page:1,perPage:25){ media(type:ANIME,search:$search,id:$id){
  id format title{native romaji english} synonyms startDate{year month day}
  episodes status nextAiringEpisode{episode airingAt} endDate{year month day} genres description(asHtml:false) coverImage{extraLarge large medium} bannerImage

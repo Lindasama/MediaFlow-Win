@@ -1,6 +1,15 @@
-# MediaFlow-Win v1.8.1 使用与部署
+# RinSort · 凛序 v1.8.2 使用与部署
 
-解压到下载目录和媒体库以外的本地可写文件夹，双击 MediaFlow.exe，浏览器访问 http://127.0.0.1:8080/ 。保留程序旁边的配置、数据库和 data 目录。升级旧版前先停服，备份整个程序目录，再替换 EXE。程序不需要另外安装 Go 或 SQLite。
+新用户将便携包解压到下载目录和媒体库以外的本地可写文件夹，双击 `RinSort.exe`，浏览器打开 [本机控制台](http://127.0.0.1:8080/)。程序会在 EXE 旁创建配置和数据目录。无需安装 Go 或 SQLite。
+
+## 从 MediaFlow-Win 更名升级
+
+1. 等待当前传输结束，暂停队列并退出旧程序。如果使用 Windows 服务，请先停服。完整备份程序目录，保留 `config.json`、`data`、`MediaFlow.Backups` 和原有数据库。
+2. 首次跨名称升级请手动下载便携包。若 qBittorrent 通知、登录启动或 Windows 服务使用原路径，将解压出的 `RinSort.exe` 改名为 `MediaFlow.exe`，再替换旧程序。这样原来的调用路径仍然有效。
+3. 如果使用新文件名，将 `RinSort.exe` 放入原程序目录并更新快捷方式及通知命令。有登录启动或服务时，先用原程序取消相应启动项或移除服务，再使用新程序重新设置。不要同时运行两个版本。
+4. 启动后核对整理历史、下载源和目标目录，再恢复队列。原端口、账号和记录沿用旧配置。旧版更新器可能无法识别新发行包，新版后续更新会保留正在使用的文件名。
+
+## 第一次整理
 
 首次配置按下面的顺序操作。
 
@@ -40,16 +49,16 @@
 
 ## Windows 部署
 
-桌面常驻可开启「随 Windows 登录启动」及托盘。进入「系统设置 → 高级设置 → 部署维护」开启托盘并保存，确认下方显示「托盘状态 · 已注册」。MediaFlow 的青绿色双箭头图标可能位于任务栏的隐藏图标区，左键打开控制台，右键打开设置。资源管理器重新启动后会重新注册图标。
+桌面常驻可开启「随 Windows 登录启动」及托盘。进入「系统设置 → 高级设置 → 部署维护」开启托盘并保存，确认下方显示「托盘状态 · 已注册」。RinSort 的白发人物与文件夹图标可能位于任务栏的隐藏图标区，左键打开控制台，右键打开设置。资源管理器重新启动后会重新注册图标。
 
 如果页面提示 Windows 以低完整性运行，请先停止原服务，使用 Windows 文件资源管理器将 ZIP 解压到桌面上的独立新目录。不要直接从受限工作区运行，也无需修改 Windows 权限。要沿用现有配置，请在旧实例完全退出后，将原来的 config.json、data 目录以及仍在使用的旧版数据库和相关文件一起复制到新程序目录，再启动。新目录不能位于下载源或媒体库内。
 
 无人登录运行可用 Windows 服务。服务模式没有桌面托盘。桌面常驻与 Windows 服务请只选择一种，避免端口和数据库锁冲突。
 
-在管理员 PowerShell 中执行以下命令。GUI 程序通过 Start-Process 等待并返回退出码，成功为 0。
+在管理员 PowerShell 中执行以下命令。服务内部名称沿用 `MediaFlow`，新安装时显示为「RinSort · 凛序」。如沿用旧文件名，把命令中的 `RinSort.exe` 换成 `MediaFlow.exe`。成功时退出码为 0。
 
 ```powershell
-(Start-Process .\MediaFlow.exe -ArgumentList 'service','install' -WindowStyle Hidden -Wait -PassThru).ExitCode
+(Start-Process .\RinSort.exe -ArgumentList 'service','install' -WindowStyle Hidden -Wait -PassThru).ExitCode
 ```
 
 安装后默认使用 LocalService。先通过服务管理器选择可访问所需路径的低权限账户，确保程序目录可写且 NAS 访问权限有效。Windows 当前用户保护的凭据与运行账户关联，切换账户之前先通过原账户导出备份并改为便携模式，在新账户下重新配置保护。请限制程序与备份目录的访问权限。
@@ -63,11 +72,11 @@ Get-Service -Name MediaFlow
 
 ```powershell
 Stop-Service -Name MediaFlow
-(Start-Process .\MediaFlow.exe -ArgumentList 'service','remove' -WindowStyle Hidden -Wait -PassThru).ExitCode
+(Start-Process .\RinSort.exe -ArgumentList 'service','remove' -WindowStyle Hidden -Wait -PassThru).ExitCode
 ```
 
 ## 更新和恢复
 
 桌面版仅在点击检查时连接项目的 GitHub 最新稳定版。升级前暂停队列并等待任务完成。确认版本后校验 GitHub 提供的 SHA-256 与 Windows x64 程序格式，创建应用备份，再退出并替换程序。升级后从暂停状态启动。升级包没有可用摘要或校验未通过时会停止。服务模式请停服后手动更新。
 
-若新进程启动失败或 20 秒内异常退出，程序尝试恢复旧 EXE 并重新启动。若需手动处理，关闭程序，检查 logs 下的启动或更新错误，先保留现有目录，再从 updates 的对应子目录取出 previous.exe 恢复为 MediaFlow.exe。程序回退不会逆转数据库变更。必要时单独恢复升级前的数据备份。应用快照不含视频、字幕和图片，请另行备份媒体库。
+若新进程启动失败或 20 秒内异常退出，程序尝试恢复旧 EXE 并重新启动。若需手动处理，关闭程序，检查 logs 下的启动或更新错误，先保留现有目录，再从 updates 的对应子目录取出 previous.exe，恢复到升级前的文件名和位置。程序回退不会逆转数据库变更。必要时单独恢复升级前的数据备份。应用快照不含视频、字幕和图片，请另行备份媒体库。

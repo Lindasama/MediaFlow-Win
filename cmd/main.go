@@ -45,7 +45,7 @@ func run(args []string) (err error) {
 	}
 	if len(args) > 0 {
 		if args[0] != "notify" {
-			return errors.New("usage: MediaFlow.exe [notify --path ... --root ... --name ... --category ... --hash ... --token ...]")
+			return errors.New("usage: RinSort.exe [notify --path ... --root ... --name ... --category ... --hash ... --token ...]")
 		}
 		return notify(dir, args[1:])
 	}

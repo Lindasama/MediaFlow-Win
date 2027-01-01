@@ -1,5 +1,8 @@
 /MediaFlow.exe
 /MediaFlow.exe~
+/RinSort.exe
+/RinSort.exe~
+/dist/
 /config.json
 /mediaflow.db*
 /data/

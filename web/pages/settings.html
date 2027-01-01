@@ -139,7 +139,7 @@
   </div>
   <section v-if="advanced&&group===7" class="panel command">
    <h2><ico name="desktop"></ico>服务管理</h2>
-   <p>当前服务 {{host}}。重启会重新加载调度器和控制台。关闭后需在部署电脑上重新运行 MediaFlow.exe。</p>
+   <p>当前服务 {{host}}。重启会重新加载调度器和控制台。关闭后需在部署电脑上重新运行 RinSort.exe。</p>
    <div class="flex flex-wrap gap-3">
     <button :disabled="busy" @click="service('restart')"><ico name="refresh"></ico>重启服务</button>
     <button class="removeTask" :disabled="busy" @click="service('shutdown')">关闭服务</button>

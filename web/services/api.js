@@ -5,7 +5,7 @@ async function api(path,method='GET',body,signal){
  if(!signal&&method==='GET'&&typeof AbortSignal!=='undefined'&&AbortSignal.timeout)options.signal=AbortSignal.timeout(30000);
  let res;
  try{res=await fetch('/api/'+path,options)}
- catch{throw Object.assign(Error('无法连接 MediaFlow 服务'),{network:true})}
+ catch{throw Object.assign(Error('无法连接 RinSort 服务'),{network:true})}
  if(res.status===401){location.replace('/login.html'+location.hash);throw Error('请重新登录')}
  let result;
  try{result=await res.json()}catch{

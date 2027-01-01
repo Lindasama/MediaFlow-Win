@@ -3,30 +3,32 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<meta name="theme-color" content="#0e1116">
-<title>登录 · MediaFlow</title>
-<link rel="icon" type="image/png" href="/favicon.png">
+<meta name="theme-color" content="#081325">
+<title>RinSort · 凛序 | 登录</title>
+<link rel="icon" type="image/png" href="/favicon.png?v=rin-cel2">
+<link rel="preload" as="image" href="/login-background">
 <link rel="stylesheet" href="/login.css">
 <script src="/login.js" defer></script>
 </head>
 <body>
+<div class="sky" aria-hidden="true"></div>
 <main>
  <header>
-  <svg width="44" height="46" viewBox="0 0 36 36" fill="none" aria-hidden="true"><path d="M2 6Q2 2 6 4L28 16Q32 18 28 20L6 32Q2 34 2 30L2 23L12 18L2 13Z" fill="#4de4cb"/><path d="M12 6Q12 2 16 4L34 15Q37 18 34 21L16 32Q12 34 12 30V25L24 18L12 11Z" fill="#19a79e"/><path d="M2 13V6Q2 2 6 4L28 16L21 20Z" fill="#76f4dc"/></svg>
-  MediaFlow
+  <img src="/favicon.png?v=rin-cel2" width="64" height="64" alt="">
+  <span class="word">RinSort</span><span class="han">凛序</span>
  </header>
- <h1>登录管理控制台</h1>
+ <h1>登录媒体整理控制台</h1>
  <p class="host"><span></span><b id="host"></b></p>
  <form>
   <label for="user">用户名</label>
   <input id="user" autocomplete="username" required value="admin" maxlength="64" spellcheck="false">
   <label for="password">密码</label>
   <div class="secret">
-   <input id="password" type="password" placeholder="输入 MediaFlow 密码" autocomplete="current-password" required autofocus>
+   <input id="password" type="password" placeholder="输入管理密码" autocomplete="current-password" required autofocus>
    <button type="button" id="show" aria-label="显示密码">显示</button>
   </div>
   <p id="error" role="alert"></p>
-  <button id="submit" type="submit">登录 <span aria-hidden="true">→</span></button>
+  <button id="submit" type="submit">登录 <svg viewBox="0 0 20 20" fill="none" aria-hidden="true"><path d="M3 10h14m-6-6 6 6-6 6" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
  </form>
  <footer>请使用部署电脑上设置的管理员密码</footer>
 </main>

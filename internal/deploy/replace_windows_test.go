@@ -9,14 +9,20 @@ import (
 )
 
 func TestUpgradeRollsBackOnStartupFailure(t *testing.T) {
+	for _, name := range []string{program, legacyProgram} {
+		t.Run(name, func(t *testing.T) { testReplace(t, name) })
+	}
+}
+
+func testReplace(t *testing.T, name string) {
 	for _, fail := range []bool{true, false} {
 		dir := t.TempDir()
 		stage, err := parser.StateDir(dir, "updates", "test")
 		if err != nil {
 			t.Fatal(err)
 		}
-		p := Package{path: filepath.Join(stage, "next.exe"), hash: sha256.Sum256([]byte("next"))}
-		live := filepath.Join(dir, "MediaFlow.exe")
+		p := Package{path: filepath.Join(stage, "next.exe"), name: name, hash: sha256.Sum256([]byte("next"))}
+		live := filepath.Join(dir, name)
 		if err = parser.StateWrite(live, []byte("old")); err != nil {
 			t.Fatal(err)
 		}

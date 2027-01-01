@@ -4,7 +4,7 @@
    <div class="overviewTitle"><h2><ico name="inbox"></ico>下载来源</h2><button class="link" @click="openConfig(0)">编辑目录 ›</button></div>
    <p class="sub">仅从以下目录读取源文件。这里显示已保存的配置。</p>
    <div class="sourceItem" v-for="(p,i) in sources.paths" :key="p"><span>目录 {{i+1}}</span><strong class="path">{{p}}</strong></div>
-   <p v-if="!sources.paths?.length" class="hint">请先添加 MediaFlow 可读取的下载目录。</p>
+   <p v-if="!sources.paths?.length" class="hint">请先添加 RinSort 可读取的下载目录。</p>
   </section>
   <section class="panel overviewCard">
    <div class="overviewTitle"><h2><ico name="terminal"></ico>任务获取</h2><button class="link" @click="openConfig(1)">配置 qBittorrent ›</button></div>

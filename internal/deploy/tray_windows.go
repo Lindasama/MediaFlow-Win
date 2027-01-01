@@ -14,7 +14,7 @@ import (
 
 var user = windows.NewLazySystemDLL("user32.dll")
 var notifyIcon = windows.NewLazySystemDLL("shell32.dll").NewProc("Shell_NotifyIconW")
-var trayClass = windows.StringToUTF16Ptr("MediaFlowTrayWindow")
+var trayClass = windows.StringToUTF16Ptr("RinSortTrayWindow")
 var trayProc = windows.NewCallback(onTrayMessage)
 var trayWindows sync.Map
 
@@ -42,7 +42,7 @@ func lowIntegrity() (bool, error) {
 
 func mediaIcon() (uintptr, error) {
 	if len(trayLogo) == 0 {
-		return 0, errors.New("缺少 MediaFlow 托盘图标")
+		return 0, errors.New("缺少 RinSort 托盘图标")
 	}
 	// Windows accepts PNG icon resources and scales the alpha channel along with the image.
 	const iconVersion = 0x00030000
@@ -169,7 +169,7 @@ func nativeTray(ctx context.Context, port int, report func(error)) (err error) {
 	}()
 	data := trayData{Window: hwnd, ID: 1, Flags: 7, Message: trayEvent, Icon: icon}
 	data.Size = uint32(unsafe.Sizeof(data))
-	copy(data.Tip[:], windows.StringToUTF16("MediaFlow · 左键打开控制台，右键打开设置"))
+	copy(data.Tip[:], windows.StringToUTF16("RinSort · 凛序 | 左键打开控制台，右键打开设置"))
 	register := func(reset bool) error {
 		// A DPI change can also broadcast TaskbarCreated while the icon still exists.
 		if reset {

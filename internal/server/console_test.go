@@ -2,23 +2,29 @@ package server
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"image/png"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
+
+	"mediaflow/internal/deploy"
+	"mediaflow/web"
 )
 
 func TestPublicTabIconAndLogin(t *testing.T) {
 	a := testApp(t)
 	for _, page := range []string{"/", "/login.html"} {
-		if !strings.Contains(request(t, a, "GET", page, "", 200), `rel="icon" type="image/png" href="/favicon.png"`) {
+		html := request(t, a, "GET", page, "", 200)
+		if !strings.Contains(html, `rel="icon" type="image/png" href="/favicon.png?v=rin-cel2"`) ||
+			!strings.Contains(html, `<img src="/favicon.png?v=rin-cel2"`) {
 			t.Fatal(page)
 		}
 	}
 	a.cfg.LANEnabled = true
-	for _, path := range []string{"/favicon.png", "/favicon.ico"} {
+	for _, path := range []string{"/favicon.png", "/favicon.png?v=rin-cel2", "/favicon.ico"} {
 		r := httptest.NewRequest("GET", "http://127.0.0.1:8080"+path, nil)
 		r.RemoteAddr = "127.0.0.1:12345"
 		w := httptest.NewRecorder()
@@ -26,11 +32,52 @@ func TestPublicTabIconAndLogin(t *testing.T) {
 		if w.Code != 200 || w.Header().Get("Content-Type") != "image/png" {
 			t.Fatal(w.Code)
 		}
+		if !bytes.Equal(w.Body.Bytes(), deploy.LogoPNG()) {
+			t.Fatalf("%s differs from the tray icon", path)
+		}
 		if _, err := png.Decode(bytes.NewReader(w.Body.Bytes())); err != nil {
 			t.Fatal(err)
 		}
 	}
 	request(t, a, "GET", "/api/seasons", "", 401)
+}
+
+func TestFixedLoginArtwork(t *testing.T) {
+	a := testApp(t)
+	const key = "login-appearance:v1"
+	const old = `{"theme":"custom","jpeg":"AQID"}`
+	ctx := context.Background()
+	if err := a.db.SaveSettings(ctx, map[string]string{key: old}); err != nil {
+		t.Fatal(err)
+	}
+	app, err := New(a.dir, a.cfg, a.db, a.queue)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, path := range []string{"/api/appearance", "/appearance/custom", "/themes/archive.png", "/themes/studio.png", "/themes/library.png"} {
+		request(t, app, "GET", path, "", 404)
+	}
+	for _, method := range []string{"POST", "PUT", "DELETE"} {
+		request(t, app, method, "/api/appearance", "", 405)
+	}
+	app.cfg.LANEnabled = true
+	app.cfg.LANKey = "configured"
+	const host, peer = "192.168.1.10", "192.168.1.23"
+	want, err := web.Assets.ReadFile("themes/studio-cel.png")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, path := range []string{"/login-background", "/login-background?theme=custom"} {
+		w := consoleRequest(t, app, host, peer, "GET", path, "", nil, 200)
+		if w.Header().Get("Content-Type") != "image/png" || !bytes.Equal(w.Body.Bytes(), want) {
+			t.Fatalf("unexpected login artwork at %s", path)
+		}
+	}
+	consoleRequest(t, app, host, "203.0.113.7", "GET", "/login-background", "", nil, 403)
+	consoleRequest(t, app, host, peer, "GET", "/appearance/custom", "", nil, 401)
+	if got, err := app.db.Setting(ctx, key); err != nil || got != old {
+		t.Fatalf("legacy settings changed, read error %v", err)
+	}
 }
 
 func TestEmbyCheckDraftIsolated(t *testing.T) {

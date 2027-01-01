@@ -13,6 +13,7 @@ import (
 	"syscall"
 )
 
+// Keep the service and Run value identifiers shared with existing installations.
 const serviceName = "MediaFlow"
 const runKey = `Software\Microsoft\Windows\CurrentVersion\Run`
 
@@ -110,7 +111,7 @@ func (h handler) Execute(_ []string, in <-chan svc.ChangeRequest, status chan<- 
 
 func Service(args []string, run func(context.Context) error) (err error) {
 	if len(args) != 1 {
-		return errors.New("usage: MediaFlow.exe service install|remove|start|stop")
+		return errors.New("usage: RinSort.exe service install|remove|start|stop")
 	}
 	if args[0] == "run" {
 		return svc.Run(serviceName, handler{run})
@@ -128,7 +129,7 @@ func Service(args []string, run func(context.Context) error) (err error) {
 		if strings.HasPrefix(exe, `\\`) {
 			return errors.New("请在本地磁盘安装服务")
 		}
-		s, err := m.CreateService(serviceName, exe, mgr.Config{StartType: mgr.StartAutomatic, DisplayName: serviceName, Description: "MediaFlow 媒体整理服务", ServiceStartName: `NT AUTHORITY\LocalService`}, "service", "run")
+		s, err := m.CreateService(serviceName, exe, mgr.Config{StartType: mgr.StartAutomatic, DisplayName: "RinSort · 凛序", Description: "RinSort 媒体整理服务", ServiceStartName: `NT AUTHORITY\LocalService`}, "service", "run")
 		if err != nil {
 			return err
 		}

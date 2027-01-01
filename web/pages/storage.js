@@ -30,7 +30,7 @@ const storagePage = {
    const res=await fetch('/api/data/export?kind='+kind,{cache:'no-store',headers:{'X-MediaFlow':'console'}});
    if(!res.ok)throw Error((await res.json()).error||'导出失败');
    const a=document.createElement('a');a.href=URL.createObjectURL(await res.blob());
-   a.download='MediaFlow-'+kind+(kind==='csv'?'.csv':'.json');a.click();setTimeout(()=>URL.revokeObjectURL(a.href),30000)
+   a.download='RinSort-'+kind+(kind==='csv'?'.csv':'.json');a.click();setTimeout(()=>URL.revokeObjectURL(a.href),30000)
   })},
   planData(action,source=''){this.run(async()=>{
    this.proposal=null;

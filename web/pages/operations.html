@@ -1,7 +1,7 @@
 <div v-if="serviceState" class="overlay" role="status">
  <section class="panel dialog">
-  <h2>{{serviceState==='shutdown'?'已发送关闭请求':serviceState==='timeout'?'暂时无法重新连接':'正在重启 MediaFlow'}}</h2>
-  <p>{{serviceState==='shutdown'?'服务退出后可关闭此页面。需要使用时，在部署电脑上重新运行 MediaFlow.exe。':serviceState==='timeout'?'请检查部署电脑上的服务状态。':'任务队列正在重新加载，页面将在连接恢复后自动刷新。'}}</p>
+  <h2>{{serviceState==='shutdown'?'已发送关闭请求':serviceState==='timeout'?'暂时无法重新连接':'正在重启 RinSort'}}</h2>
+  <p>{{serviceState==='shutdown'?'服务退出后可关闭此页面。需要使用时，在部署电脑上重新运行 RinSort.exe。':serviceState==='timeout'?'请检查部署电脑上的服务状态。':'任务队列正在重新加载，页面将在连接恢复后自动刷新。'}}</p>
   <button v-if="serviceState!=='restart'" @click="reloadPage">重新连接</button>
  </section>
 </div>

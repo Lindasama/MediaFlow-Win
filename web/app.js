@@ -53,7 +53,7 @@ const app=Vue.createApp({
    this.page=1;this.rows=[];this.total=0;this.keyword=this.command='';
    this.status=this.view==='queue'?this.nextFilter:'';this.nextFilter='';
    this.chosen=[];this.hints={};this.undo=this.preview=null;this.binding=false;
-   document.title=this.current.name+' · MediaFlow';window.scrollTo(0,0);
+   document.title='RinSort · 凛序 | '+this.current.name;window.scrollTo(0,0);
    this.refresh();
    if(this.view==='data')await this.loadStorage();
    if(this.view==='settings'){
@@ -101,7 +101,7 @@ const app=Vue.createApp({
      if(this.lastEvent!==null&&data.last_event>this.lastEvent){
       this.eventsAt=0;
       if(this.desktopAlerts&&typeof Notification!=='undefined'&&Notification.permission==='granted'){
-       try{new Notification('MediaFlow',{body:'有新的整理通知，当前未读 '+data.unread+' 条',tag:'mediaflow'})}
+       try{new Notification('RinSort · 凛序',{body:'有新的整理通知，当前未读 '+data.unread+' 条',tag:'rinsort'})}
        catch{this.desktopAlerts=false;this.notify('当前浏览器不支持桌面通知',true)}
       }
      }
@@ -132,7 +132,7 @@ const app=Vue.createApp({
     }
     if(finished&&this.view==='seasons')this.seasonsAt=0;
     if(show){
-     const error=this.offline?'无法连接 MediaFlow 服务':this.refreshError;
+     const error=this.offline?'无法连接 RinSort 服务':this.refreshError;
      this.notify(error||'已刷新',!!error)
     }
    }catch(e){if(seq!==this.serial)return;this.refreshError=e.message;if(show)this.notify(e.message,true)}

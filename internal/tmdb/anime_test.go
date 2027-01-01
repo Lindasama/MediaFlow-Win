@@ -22,7 +22,7 @@ func TestAnimeSources(t *testing.T) {
 	const subject = `{"id":42,"type":2,"platform":"TV","name_cn":"星旅","name":"星の旅","date":"2021-03-01","summary":"动画简介"}`
 	const media = `{"id":42,"format":"TV","episodes":12,"title":{"native":"星の旅","english":"Journey"},"startDate":{"year":2021,"month":3,"day":1},"description":"Hello<br>world","bannerImage":"https://untrusted.invalid/cover"}`
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Query().Has("api_key") || r.Header.Get("Authorization") != "" || !strings.Contains(r.UserAgent(), "MediaFlow") {
+		if r.URL.Query().Has("api_key") || r.Header.Get("Authorization") != "" || !strings.HasPrefix(r.UserAgent(), "RinSort/") {
 			t.Error("unexpected headers or credentials")
 		}
 		var body string

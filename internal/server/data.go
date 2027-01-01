@@ -199,7 +199,7 @@ func (a *App) export(w http.ResponseWriter, r *http.Request) {
 		fail(w, 400, err)
 		return
 	}
-	w.Header().Set("Content-Disposition", fmt.Sprintf("attachment; filename=MediaFlow-%s%s", kind, ext))
+	w.Header().Set("Content-Disposition", fmt.Sprintf("attachment; filename=RinSort-%s%s", kind, ext))
 	w.Header().Set("Content-Type", "application/octet-stream")
 	if _, err = w.Write(data); err != nil {
 		log.Printf("导出数据: %v", err)

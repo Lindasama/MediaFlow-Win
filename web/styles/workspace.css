@@ -63,3 +63,9 @@
 }
 
 .configLinks{display:flex;gap:12px 22px;flex-wrap:wrap;margin-top:22px}
+
+.brand{gap:8px;white-space:nowrap;padding-inline:7px;font:720 23px/1 "Segoe UI Variable Display","Segoe UI",sans-serif;letter-spacing:-.055em}
+.brand img{flex:none;width:35px;height:35px;object-fit:contain}
+.brand small{font:550 14px/1.15 "Microsoft YaHei UI",sans-serif;color:#95e6d7;letter-spacing:.06em;border-left:1px solid #36544f;padding-left:10px;margin:3px 0 0 3px}
+@media(max-width:960px){.brand{font-size:21px;padding-inline:1px}.brand img{width:31px;height:31px}.brand small{font-size:13px;margin-left:1px}}
+@media(max-width:350px){.brand{font-size:19px;gap:5px}}@media(min-width:961px) and (max-width:1120px){.brand{gap:6px;font-size:20px;padding-inline:3px}.brand img{width:30px;height:30px}.brand small{font-size:13px;margin-left:1px;padding-left:7px}}

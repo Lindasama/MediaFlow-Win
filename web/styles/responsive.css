@@ -4,7 +4,7 @@
  .asidefoot{padding-top:18px}.service{padding-block:6px}.host{padding-block:14px}
 }
 @media(max-width:960px){
- :root{--sidew:0px}aside{position:static;width:auto;padding:0 18px;flex-direction:row;gap:18px;justify-content:space-between;align-items:center;border-bottom:1px solid var(--line)}.asidefoot,.eyebrow{display:none}.brand{padding:16px 0;font-size:18px;flex:none}.brand svg{width:27px}
+ :root{--sidew:0px}aside{position:static;width:auto;padding:0 18px;flex-direction:row;gap:18px;justify-content:space-between;align-items:center;border-bottom:1px solid var(--line)}.asidefoot,.eyebrow{display:none}.brand{padding:16px 0;font-size:18px;flex:none}.brand img{width:32px;height:32px}
  nav{flex:1;min-width:0;grid-template-columns:repeat(5,minmax(0,1fr));gap:3px;padding-block:8px}
  nav a{position:relative;justify-content:center;padding:7px 0;gap:5px;font-size:13px;white-space:nowrap}
  nav a .ico{width:16px;height:16px}nav small{margin:0;padding:0 4px;font-size:10px}
@@ -12,7 +12,7 @@
 }
 @media(max-width:767px){
  :root{--gutter:15px}
- aside{display:block;padding-inline:12px}.brand{height:52px}.brand svg{height:27px}
+ aside{display:block;padding-inline:12px}.brand{height:52px}
  nav{padding-top:0}.live{position:absolute;right:16px;top:17px;border:none}
  header{margin-bottom:17px}.actions{gap:7px}.actions button,header button{padding:0 9px;gap:5px;font-size:12px;height:34px}h1{font-size:19px}
  .stats{grid-template-columns:repeat(3,minmax(0,1fr));gap:7px}.stat{padding:13px 9px}.art{display:none}.stat>div:first-child{font-size:12px;gap:5px}.stat .ico{width:14px}.metric{font-size:23px;letter-spacing:-.4px;margin-top:7px}.metric span{margin-left:5px;font-size:11px}

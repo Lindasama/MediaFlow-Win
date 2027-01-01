@@ -78,6 +78,9 @@ func New(dir string, c config.Config, db *database.Store, q *scheduler.Scheduler
 		}
 	}
 	m := a.mux
+	m.HandleFunc("GET /login-background", func(w http.ResponseWriter, r *http.Request) {
+		http.ServeFileFS(w, r, web.Assets, "themes/studio-cel.png")
+	})
 	for _, path := range []string{"GET /favicon.png", "GET /favicon.ico"} {
 		m.HandleFunc(path, func(w http.ResponseWriter, r *http.Request) {
 			w.Header().Set("Content-Type", "image/png")

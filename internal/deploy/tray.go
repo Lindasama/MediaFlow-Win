@@ -7,7 +7,7 @@ import (
 )
 
 // A low-integrity desktop cannot publish an icon to the normal Explorer session.
-var ErrTrayRestricted = errors.New("Windows 以低完整性运行当前程序，无法注册托盘。请用资源管理器将便携包解压到下载目录和工作区以外的普通用户目录，再启动新目录中的 MediaFlow.exe")
+var ErrTrayRestricted = errors.New("Windows 以低完整性运行当前程序，无法注册托盘。请用资源管理器将便携包解压到下载目录和工作区以外的普通用户目录，再启动新目录中的 RinSort.exe")
 
 type trayLoop func(context.Context, int, func(error)) error
 

@@ -5,13 +5,13 @@
     <label>Windows 托盘图标（保存设置后生效）<select v-model="cfg.tray"><option :value="false">关闭</option><option :value="true">开启</option></select></label>
     <div v-if="data.tray_status" aria-live="polite" class="sub" :class="{warn:['retrying','service','error'].includes(data.tray_status.state),accepted:data.tray_status.state==='ready'}">
      <strong>托盘状态 · {{({off:'已关闭',starting:'正在注册',ready:'已注册',retrying:'等待 Windows 任务栏，正在重试',service:'服务模式',error:'注册失败'})[data.tray_status.state]}}</strong>
-     <div v-if="data.tray_status.state==='ready'">青绿色双箭头图标可能在任务栏的隐藏图标区域。左键打开控制台，右键打开设置。</div>
+     <div v-if="data.tray_status.state==='ready'">白发人物与文件夹图标可能在任务栏的隐藏图标区域。左键打开控制台，右键打开设置。</div>
      <div v-if="data.tray_status.message" class="path">{{data.tray_status.message}}</div>
      <div v-if="cfg.tray!==(data.tray_status.state!=='off')">已更改开关，请保存设置。</div>
     </div>
     <div class="mfLine"><h3>程序与登录会话</h3><button :disabled="busy" @click="adminAction()">刷新</button></div>
     <template v-if="admin">
-     <p>MediaFlow v{{admin.version}} · {{admin.mode}}</p>
+     <p>RinSort · 凛序 v{{admin.version}} · {{admin.mode}}</p>
      <div class="mfLine">
       <button v-if="admin.desktop" :disabled="busy||!!admin.startup_error" @click="adminAction('startup',{enabled:!admin.startup})">{{admin.startup?'取消随 Windows 登录启动':'随 Windows 登录启动'}}</button>
       <button :disabled="busy" @click="adminAction('update')">检查 GitHub 更新</button>
@@ -20,7 +20,7 @@
      <p v-if="admin.startup_error" class="warn">{{admin.startup_error}}</p>
      <div v-if="updateInfo" class="mfLine"><span>最新发布 v{{updateInfo.version}} · {{updateInfo.newer?'有可用更新':'当前无需更新'}}</span>
       <button v-if="updateInfo.newer&&admin.desktop" :disabled="busy||!data.paused||stats.active" @click="installUpdate">备份并升级</button></div>
-     <p class="sub">升级前请暂停队列并等待空闲。Windows 服务需手动停服升级。安装和移除请在管理员终端使用 MediaFlow.exe service install 或 remove。</p>
+     <p class="sub">升级前请暂停队列并等待空闲。Windows 服务需手动停服升级。安装和移除请在管理员终端使用 RinSort.exe service install 或 remove。</p>
      <div v-for="d in admin.sessions" :key="d.id" class="mfLine"><span>{{d.ip}} · {{date(d.expires)}} 到期</span><span v-if="d.current" class="accepted">当前会话</span><button v-else @click="adminAction('revoke',{id:d.id})" :disabled="busy">撤销会话</button></div>
      <p v-if="!admin.sessions.length" class="sub">暂无登录会话</p>
     </template>

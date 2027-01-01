@@ -7,7 +7,7 @@ function proxyDraft(c){
 }
 const groups=[
  {name:'目录与扫描',icon:'nas',fields:[
- ['source_paths','下载源目录','area',true,'D:\\Downloads','填写 MediaFlow 能读取的目录，每行一个。WebUI 仅接收这些目录内的文件，跨电脑可填写 NAS 共享路径。'],
+ ['source_paths','下载源目录','area',true,'D:\\Downloads','填写 RinSort 能读取的目录，每行一个。WebUI 仅接收这些目录内的文件，跨电脑可填写 NAS 共享路径。'],
  ['target_type','整理目标','target',true,'','其余分类使用此默认目标。可在「分类与规则」单独指定路径。修改目标不会迁移历史文件。'],
  ['library_layout','媒体库分类','layout',true,'','动画剧集优先进入 BDrip（蓝光）或 Serial（连载）。放送状态在刮削后确定，不改动下载目录。'],
  ['auto_archive','完结自动归档','switch',true,'','开启后，非蓝光正片先放 Serial。确认本季完结且正片逐集齐全后，将已管理的 Serial 文件移至 WEBrip。含既有入库记录，特典不参与。'],
@@ -52,7 +52,7 @@ const groups=[
  ['backup_days','定时备份保留天数','number',false,'0','0 表示不限天数。每次自动备份成功后，按份数和天数清理。'],
  ['protect_credentials','Windows 当前用户保护','switch',true,'','保护新配置和新快照中的凭据。更换账户前切回便携模式。旧配置、旧库和迁移备份仍可能含有明文。'],
  ['share_mode','识别库共享','share',true,'','在数据管理中手动发布或预览订阅。仅同步目录编号、相对路径和识别信息。'],
- ['share_path','共享文件夹','text',true,'\\\\NAS\\MediaFlow','使用已存在且独立于下载目录、程序和媒体库的文件夹。请只指定一个发布端。']]},
+ ['share_path','共享文件夹','text',true,'\\\\NAS\\RinSort','使用已存在且独立于下载目录、程序和媒体库的文件夹。请只指定一个发布端。']]},
  {name:'刮削网络',icon:'pulse',fields:[]},
  {name:'分类与规则',icon:'nas',fields:[]},
  {name:'部署维护',icon:'terminal',fields:[]}
@@ -61,7 +61,7 @@ const portableKeys=['auto_archive','auto_upgrade_bd','auto_repair','metadata_pro
 function saveJSON(name,value){
  const link=document.createElement('a');
  link.href=URL.createObjectURL(new Blob([JSON.stringify(value,null,2)],{type:'application/json'}));
- link.download='MediaFlow-'+name+'.json';link.click();setTimeout(()=>URL.revokeObjectURL(link.href),5000)
+ link.download='RinSort-'+name+'.json';link.click();setTimeout(()=>URL.revokeObjectURL(link.href),5000)
 }
 const basicKeys=new Set(["source_paths","target_type","local_root","nas_unc_root","qb_mode","qb_url","qb_username","qb_password","qb_remote_root","anime_downloads","categories","metadata_provider","tmdb_api_key","emby_url","emby_api_key"]);
 function readMode(){
@@ -248,7 +248,7 @@ const settingsPage = {
   })},
   service(action){
    const restart=action==='restart';
-   const note=restart?'确认重启 MediaFlow 服务？重启后会重新连接。':'确认关闭 MediaFlow？关闭后需要在部署电脑上重新运行 MediaFlow.exe。';
+   const note=restart?'确认重启 RinSort 服务？重启后会重新连接。':'确认关闭 RinSort？关闭后需要在部署电脑上重新运行 RinSort.exe。';
    if(!window.confirm(note+'\n正在传输的任务可能需要重新复制，未保存的设置会丢失。'))return;
    this.run(async()=>{
     await api('service','POST',{action,confirm:true});

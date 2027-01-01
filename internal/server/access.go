@@ -46,7 +46,7 @@ func (a *App) authorize(w http.ResponseWriter, r *http.Request) bool {
 		return false
 	}
 	switch r.URL.Path {
-	case "/login.html", "/login.js", "/login.css", "/api/login", "/favicon.png", "/favicon.ico":
+	case "/login.html", "/login.js", "/login.css", "/api/login", "/favicon.png", "/favicon.ico", "/login-background":
 		return true
 	}
 	if a.auth.valid(r) {
@@ -55,7 +55,7 @@ func (a *App) authorize(w http.ResponseWriter, r *http.Request) bool {
 	if r.Method == "GET" && (r.URL.Path == "/" || r.URL.Path == "/index.html") {
 		http.Redirect(w, r, "/login.html", http.StatusSeeOther)
 	} else {
-		fail(w, 401, errors.New("请先登录 MediaFlow"))
+		fail(w, 401, errors.New("请先登录 RinSort"))
 	}
 	return false
 }

@@ -22,8 +22,10 @@ import (
 	"time"
 )
 
-const Version = "1.8.1"
+const Version = "1.8.2"
 const repo = "Lindasama/MediaFlow-Win"
+const program = "RinSort.exe"
+const legacyProgram = "MediaFlow.exe"
 const maxZip = 96 << 20
 const maxExe = 160 << 20
 
@@ -36,7 +38,13 @@ type Release struct {
 }
 type Package struct {
 	path string
+	name string
 	hash [32]byte
+}
+
+// Keep the original executable path for existing services, shortcuts and qBittorrent hooks.
+func validProgram(name string) bool {
+	return strings.EqualFold(name, program) || strings.EqualFold(name, legacyProgram)
 }
 
 func newer(tag string) (bool, error) {
@@ -65,7 +73,7 @@ func request(ctx context.Context, url string, limit int64) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	req.Header.Set("User-Agent", "MediaFlow/"+Version)
+	req.Header.Set("User-Agent", "RinSort/"+Version)
 	client := http.Client{Timeout: 22 * time.Second, CheckRedirect: func(r *http.Request, via []*http.Request) error {
 		if len(via) > 4 || r.URL.Scheme != "https" || r.URL.User != nil || r.URL.Port() != "" {
 			return errors.New("拒绝更新重定向")
@@ -98,6 +106,10 @@ func Check(ctx context.Context) (r Release, err error) {
 	if err != nil {
 		return r, err
 	}
+	return parseRelease(raw)
+}
+
+func parseRelease(raw []byte) (r Release, err error) {
 	var data struct {
 		Tag               string `json:"tag_name"`
 		Draft, Prerelease bool
@@ -116,7 +128,7 @@ func Check(ctx context.Context) (r Release, err error) {
 	if !r.Newer {
 		return r, nil
 	}
-	name := "MediaFlow-Win-" + data.Tag + "-windows-amd64.zip"
+	name := "RinSort-" + data.Tag + "-windows-amd64.zip"
 	for _, a := range data.Assets {
 		if a.Name == name && regexp.MustCompile(`^sha256:[0-9a-f]{64}$`).MatchString(a.Digest) {
 			r.url = "https://github.com/" + repo + "/releases/download/" + data.Tag + "/" + name
@@ -137,7 +149,7 @@ func extract(raw []byte, digest string) ([]byte, error) {
 	}
 	var binary []byte
 	for _, file := range z.File {
-		if !strings.EqualFold(file.Name, "MediaFlow.exe") {
+		if !strings.EqualFold(file.Name, program) {
 			continue
 		}
 		if binary != nil || !file.Mode().IsRegular() || file.UncompressedSize64 > maxExe {
@@ -153,7 +165,7 @@ func extract(raw []byte, digest string) ([]byte, error) {
 		}
 	}
 	if len(binary) == 0 || len(binary) > maxExe {
-		return nil, errors.New("缺少有效的 MediaFlow.exe")
+		return nil, errors.New("缺少有效的 RinSort.exe")
 	}
 	image, err := pe.NewFile(bytes.NewReader(binary))
 	if err != nil {
@@ -178,8 +190,9 @@ func Stage(ctx context.Context, dir, version string, sources []string) (*Package
 	if err != nil {
 		return nil, err
 	}
-	if !strings.EqualFold(exe, filepath.Join(dir, "MediaFlow.exe")) {
-		return nil, errors.New("请使用原程序名 MediaFlow.exe")
+	name := filepath.Base(exe)
+	if !validProgram(name) || !strings.EqualFold(exe, filepath.Join(dir, name)) {
+		return nil, errors.New("请使用 RinSort.exe 或保留旧版文件名 MediaFlow.exe")
 	}
 	for _, src := range sources {
 		if parser.Within(src, dir) || parser.Within(filepath.Join(dir, "updates"), src) {
@@ -213,7 +226,7 @@ func Stage(ctx context.Context, dir, version string, sources []string) (*Package
 	if err = parser.StateWrite(path, body); err != nil {
 		return nil, err
 	}
-	return &Package{path: path, hash: sha256.Sum256(body)}, nil
+	return &Package{path: path, name: name, hash: sha256.Sum256(body)}, nil
 }
 
 // Apply is called only after all workers and the database have closed. Keep
@@ -241,7 +254,7 @@ func launchUpdate(path string, watch bool) error {
 }
 
 func (p *Package) replace(dir string, launch func(string, bool) error) error {
-	if !strings.EqualFold(filepath.Dir(filepath.Dir(p.path)), filepath.Join(dir, "updates")) || filepath.Base(p.path) != "next.exe" {
+	if !validProgram(p.name) || !strings.EqualFold(filepath.Dir(filepath.Dir(p.path)), filepath.Join(dir, "updates")) || filepath.Base(p.path) != "next.exe" {
 		return errors.New("无效的程序暂存路径")
 	}
 	body, err := parser.StateRead(p.path, maxExe)
@@ -255,7 +268,8 @@ func (p *Package) replace(dir string, launch func(string, bool) error) error {
 	if err != nil {
 		return err
 	}
-	live, err := parser.AppFile(filepath.Join(dir, "MediaFlow.exe"))
+	path := filepath.Join(dir, p.name)
+	live, err := parser.AppFile(path)
 	if err != nil {
 		return err
 	}
@@ -263,7 +277,6 @@ func (p *Package) replace(dir string, launch func(string, bool) error) error {
 	if err != nil {
 		return err
 	}
-	path := filepath.Join(dir, "MediaFlow.exe")
 	restart := func(cause error) error { return errors.Join(cause, launch(path, false)) }
 	if err = moveNew(live, old); err != nil {
 		return restart(err)
