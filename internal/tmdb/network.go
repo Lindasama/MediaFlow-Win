@@ -173,7 +173,7 @@ func (c *Client) fetch(req *http.Request, provider, service string, limit int64)
 				return nil, errors.New("无法重新读取查询参数")
 			}
 		}
-		r.Header.Set("User-Agent", "RinSort/1.8.2 (Windows; personal media organizer)")
+		r.Header.Set("User-Agent", "RinSort/1.8.3 (Windows; personal media organizer)")
 		data, err := fetchOnce(client, r, service, limit)
 		stop()
 		if err == nil {

@@ -1,8 +1,8 @@
 ![RinSort · 凛序，Windows 影视文件重命名与目录整理工具](docs/images/cover.png)
 
 <p align="center">
-  <strong><a href="https://github.com/Lindasama/RinSort/releases/download/v1.8.2/RinSort-v1.8.2-windows-amd64.zip">下载 v1.8.2 · Windows x64 便携版</a></strong>
- 　·　<a href="https://github.com/Lindasama/RinSort/releases/tag/v1.8.2">更新说明</a>
+  <strong><a href="https://github.com/Lindasama/RinSort/releases/download/v1.8.3/RinSort-v1.8.3-windows-amd64.zip">下载 v1.8.3 · Windows x64 便携版</a></strong>
+ 　·　<a href="https://github.com/Lindasama/RinSort/releases/tag/v1.8.3">更新说明</a>
  　·　<a href="#第一次整理">快速开始</a>
  　·　<a href="docs/windows.md#从-mediaflow-win-更名升级">从旧版升级</a>
  　·　<a href="docs/guide.md">使用指南</a>
@@ -33,7 +33,7 @@ D:\Media\Anime\BDrip\
 
 ## 第一次整理
 
-> 已在使用 MediaFlow-Win 的用户请手动下载这次更新，先阅读[更名升级说明](docs/windows.md#从-mediaflow-win-更名升级)。[下载 SHA-256 校验文件](https://github.com/Lindasama/RinSort/releases/download/v1.8.2/RinSort-v1.8.2-windows-amd64.zip.sha256)
+> 已在使用 MediaFlow-Win 的用户请手动下载这次更新，先阅读[更名升级说明](docs/windows.md#从-mediaflow-win-更名升级)。[下载 SHA-256 校验文件](https://github.com/Lindasama/RinSort/releases/download/v1.8.3/RinSort-v1.8.3-windows-amd64.zip.sha256)
 
 1. 下载 Releases 中的 Windows x64 便携包，解压到下载源和媒体库以外的可写文件夹。双击 `RinSort.exe`，打开 [本机控制台](http://127.0.0.1:8080/)。无需另装数据库或 Web 服务。
 2. 打开「系统设置 → 目录与扫描」，设置下载源和整理目标。建议先用只放一集视频的测试目录。NAS 请填 `\\NAS\Media` 这样的共享路径。
@@ -68,8 +68,6 @@ RinSort 可以直接向 qBittorrent WebUI 查询已完成且勾选的文件。We
 ## 追番与维护
 
 ### 首页放送日历
-
-> 首页日历已合入 `main` 分支。v1.8.2 便携包仍使用原版仪表盘，想提前体验可以[从源码构建](#从源码构建)。
 
 仪表盘按北京时间展示未来七天的放送计划。日历只列出已有正片入库到 `Anime\Serial`、仍在连载或暂时休播的番剧。点击倒计时可跳到下一集，点击番剧卡片可查看分集排期、来源和下载进度。
 

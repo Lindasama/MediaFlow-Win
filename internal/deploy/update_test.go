@@ -10,7 +10,7 @@ import (
 )
 
 func TestStableUpdatesOnly(t *testing.T) {
-	for tag, want := range map[string]bool{"v10.0.1": true, "v1.8.3": true, "v1.8.2": false, "v1.8.1": false, "v1.8.0": false, "v1.7.1": false, "v1.7.0": false, "v1.6.99": false, "v1.6.4": false, "v2.0.0": true} {
+	for tag, want := range map[string]bool{"v10.0.1": true, "v1.8.4": true, "v1.8.3": false, "v1.8.2": false, "v1.8.1": false, "v1.8.0": false, "v1.7.1": false, "v1.7.0": false, "v1.6.99": false, "v1.6.4": false, "v2.0.0": true} {
 		if got, err := newer(tag); err != nil || got != want {
 			t.Fatal(tag, got, err)
 		}
