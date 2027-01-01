@@ -1,6 +1,6 @@
 # RinSort · 凛序 使用指南
 
-[返回项目首页](../README.md) · [下载最新版](https://github.com/Lindasama/MediaFlow-Win/releases/latest)
+[返回项目首页](../README.md) · [下载最新版](https://github.com/Lindasama/RinSort/releases/latest) · [从 MediaFlow-Win 升级](windows.md#从-mediaflow-win-更名升级)
 
 | 用途 | 章节 |
 | --- | --- |

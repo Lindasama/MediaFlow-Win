@@ -7,7 +7,9 @@
 1. 等待当前传输结束，暂停队列并退出旧程序。如果使用 Windows 服务，请先停服。完整备份程序目录，保留 `config.json`、`data`、`MediaFlow.Backups` 和原有数据库。
 2. 首次跨名称升级请手动下载便携包。若 qBittorrent 通知、登录启动或 Windows 服务使用原路径，将解压出的 `RinSort.exe` 改名为 `MediaFlow.exe`，再替换旧程序。这样原来的调用路径仍然有效。
 3. 如果使用新文件名，将 `RinSort.exe` 放入原程序目录并更新快捷方式及通知命令。有登录启动或服务时，先用原程序取消相应启动项或移除服务，再使用新程序重新设置。不要同时运行两个版本。
-4. 启动后核对整理历史、下载源和目标目录，再恢复队列。原端口、账号和记录沿用旧配置。旧版更新器可能无法识别新发行包，新版后续更新会保留正在使用的文件名。
+4. 如需先核对旧配置，在程序目录打开 PowerShell，运行 `Start-Process .\RinSort.exe -ArgumentList 'paused' -WindowStyle Hidden`，旧文件名请相应替换。核对整理历史、下载源和目标目录后再恢复队列。原端口、账号和记录沿用旧配置。
+
+仓库已迁至 [Lindasama/RinSort](https://github.com/Lindasama/RinSort)。旧版更新器可能无法识别新发行包。v1.8.2 起，程序会检查新仓库的稳定版，并在更新时保留正在使用的文件名。
 
 ## 第一次整理
 

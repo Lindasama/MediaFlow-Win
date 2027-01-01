@@ -23,7 +23,7 @@ import (
 )
 
 const Version = "1.8.2"
-const repo = "Lindasama/MediaFlow-Win"
+const repo = "Lindasama/RinSort"
 const program = "RinSort.exe"
 const legacyProgram = "MediaFlow.exe"
 const maxZip = 96 << 20

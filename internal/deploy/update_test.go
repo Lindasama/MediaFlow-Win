@@ -26,7 +26,7 @@ func TestRinSortRelease(t *testing.T) {
 	digest := "sha256:" + strings.Repeat("a", 64)
 	data := fmt.Sprintf(`{"tag_name":"v10.0.1","assets":[{"name":"%s","digest":"%s"}]}`, asset, digest)
 	got, err := parseRelease([]byte(data))
-	if err != nil || !got.Newer || got.digest != digest || got.url != "https://github.com/"+repo+"/releases/download/v10.0.1/"+asset {
+	if err != nil || !got.Newer || got.digest != digest || got.url != "https://github.com/Lindasama/RinSort/releases/download/v10.0.1/"+asset {
 		t.Fatal(got, err)
 	}
 	for _, invalid := range []string{strings.Replace(data, digest, "", 1), strings.Replace(data, "RinSort-", "Other-", 1)} {
