@@ -33,7 +33,7 @@
        <button v-for="row in scheduleRows" :key="seasonKey(row.show)+'/'+row.slot?.episode" @click="visitSeason(row.show)"
         :title="row.hint">
         <span class="airPoster"><ico name="film"></ico>
-         <img v-if="row.show.poster_id" :key="row.show.poster_id" :src="'/api/records/'+row.show.poster_id+'/poster'" decoding="async" alt="" @error="$event.target.hidden=true">
+         <img v-if="row.show.poster_id" :key="row.show.poster_id" :src="'/api/records/'+row.show.poster_id+'/poster'" decoding="async" alt="" @load="fitPoster" @error="$event.target.hidden=true">
         </span>
         <span class="airInfo">
          <span class="airTime"><ico name="clock"></ico>{{row.time}}<small :class="{collected:row.slot?.collected}">{{row.status}}</small></span>

@@ -49,18 +49,39 @@ test('console aligns actions, checkboxes and form controls across breakpoints', 
       status:'MANUAL_REVIEW', updated_at:'2026-01-01T00:00:00Z'}], total:1},
     '/api/settings':{source_paths:['D:\\Anime'], qb_mode:'webui_auto', qb_mappings:[{remote:'/tv',local:'D:\\Anime'}],
       proxy:'http://localhost:7890',tmdb_api_key:'fixture',provider_proxies:{bangumi:'direct',anilist:'socks5://localhost:1080'}},
-    '/api/admin/status':{desktop:true,mode:'Windows 桌面',version:'1.8.3',sessions:[]},
+    '/api/admin/status':{desktop:true,mode:'Windows 桌面',version:'1.8.4',sessions:[]},
     '/api/rules/test':{rule:{action:'review',name:'示例命中'}},
     '/api/lan':{local:true,enabled:true,data_allowed:true,client_ip:'127.0.0.1'},
     '/api/data/status':{revision:'abcd1234',counts:{},migration:{counts:{}},cache:{bytes:0,limit:256}},
     '/api/backups':{items:[{id:'example.mfb',size:2048}]}
   };
   let schedule=[];
+  const paddedPoster=await page.evaluate(()=>{
+    const canvas=document.createElement('canvas');
+    canvas.width=500;
+    canvas.height=750;
+    const ctx=canvas.getContext('2d');
+    ctx.fillRect(0,0,500,750);
+    ctx.fillStyle='#d1f8eb';
+    ctx.fillRect(0,21,500,708);
+    return canvas.toDataURL('image/jpeg',0.92).split(',')[1];
+  });
+  const checkLegacyPoster=async selector=>{
+    await page.waitForFunction(s=>Number(document.querySelector(s)?.style.scale)>1,selector);
+    const result=await page.locator(selector).first().evaluate(img=>[
+      getComputedStyle(img).objectFit,getComputedStyle(img.parentElement).overflow,Number(img.style.scale)
+    ]);
+    assert.deepEqual(result.slice(0,2),['cover','hidden']);
+    assert.ok(result[2]>=1.05&&result[2]<1.08,'hide only the padded rows');
+  };
   await page.route('**/*', route => {
     const url = new URL(route.request().url());
     const name = url.pathname.slice(1) || 'index.html';
     if(url.pathname==='/api/seasons'&&url.searchParams.has('calendar'))return route.fulfill({json:{items:schedule}});
-    if (url.pathname==='/api/records/31/poster'||url.pathname==='/favicon.png'){
+    if (url.pathname==='/api/records/31/poster'){
+      return route.fulfill({contentType:'image/jpeg',body:Buffer.from(paddedPoster,'base64')});
+    }
+    if (url.pathname==='/favicon.png'){
       return route.fulfill({path:require('node:path').join(__dirname,'../../internal/deploy/mediaflow.png')});
     }
     if (url.pathname==='/api/records/32/poster')return route.fulfill({status:404});
@@ -136,6 +157,7 @@ test('console aligns actions, checkboxes and form controls across breakpoints', 
   schedule=[show,...[21,22,23].map(id=>({...show,id,title:'长标题'.repeat(20)})),{...show,id:24,slots:[]}];
   await page.reload();
   await page.locator('.airCards').waitFor();
+  await checkLegacyPoster('.airPoster img');
   assert.equal(await page.locator('.airDays button').count(),8);
   for(const width of [...widths,961,1121,1451])await check(width,[]);
   for(const [w,h] of [[1918,944],[1366,720],[1280,680]])await checkDashboardHeight(w,h);
@@ -210,7 +232,25 @@ test('console aligns actions, checkboxes and form controls across breakpoints', 
   await page.keyboard.press('Escape');
   await page.click('nav a[href="#seasons"]');
   await page.locator('.wallTile').first().waitFor();
-  await page.waitForFunction(()=>document.querySelector('.wallArt img')?.naturalWidth>0);
+  await checkLegacyPoster('.wallArt img');
+  for(const [height,top,bottom] of [[708,0,0],[750,0,0],[750,20,0],[750,150,150]]){
+    const scale=await page.locator('.wallArt img').first().evaluate(async(img,{height,top,bottom})=>{
+      const canvas=document.createElement('canvas');
+      canvas.width=500;
+      canvas.height=height;
+      const ctx=canvas.getContext('2d');
+      ctx.fillRect(0,0,500,height);
+      ctx.fillStyle='#eee';
+      ctx.fillRect(0,top,500,height-top-bottom);
+      await new Promise((resolve,reject)=>{
+        img.addEventListener('load',resolve,{once:true});
+        img.addEventListener('error',reject,{once:true});
+        img.src=canvas.toDataURL('image/jpeg');
+      });
+      return img.style.scale;
+    },{height,top,bottom});
+    assert.equal(scale,'','keep non-legacy posters at their natural cover scale');
+  }
   await page.waitForFunction(()=>document.querySelectorAll('.wallArt img')[1]?.hidden);
   for(const width of widths)await check(width,[['.wallTile:first-child','.wallTile:nth-child(2)','top']]);
   await page.locator('.wallTile').first().click();

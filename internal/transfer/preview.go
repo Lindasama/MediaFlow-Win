@@ -31,6 +31,7 @@ type Preview struct {
 	Bytes      int64    `json:"bytes,omitempty"`
 	Subtitles  int      `json:"subtitles"`
 	Replaces   []string `json:"replaces,omitempty"`
+	Preserves  []string `json:"preserves,omitempty"`
 	Action     string   `json:"action"`
 	Message    string   `json:"message,omitempty"`
 	Check      string   `json:"check,omitempty"`
@@ -110,8 +111,12 @@ func (e *Engine) preview(ctx context.Context, db *database.Store, in input, size
 	if err != nil {
 		return out, err
 	}
-	if err := b.checkFiles(ctx, &claim{db: db, record: r}, exists); err != nil {
+	if err := b.checkFiles(ctx, &claim{db: db, record: r}, exists, true); err != nil {
 		return out, err
+	}
+	out.Bytes = b.total
+	for _, existing := range b.preserved {
+		out.Preserves = append(out.Preserves, existing.Path)
 	}
 	out.Action = "new"
 	if b.items[0].prior.Path != "" {
@@ -127,7 +132,7 @@ func (e *Engine) preview(ctx context.Context, db *database.Store, in input, size
 	var files []stamp
 	for n, item := range b.items {
 		f := stamp{Target: item.target, Size: item.info.Size(), Prior: item.prior}
-		if n == 0 || n > len(in.files) {
+		if n == 0 || n >= len(b.items)-out.Subtitles {
 			f.Modified = item.info.ModTime().UnixNano()
 		}
 		files = append(files, f)
@@ -135,7 +140,7 @@ func (e *Engine) preview(ctx context.Context, db *database.Store, in input, size
 			out.Replaces = append(out.Replaces, item.prior.Path)
 		}
 	}
-	data, err := json.Marshal([]any{out, files})
+	data, err := json.Marshal([]any{out, files, b.preserved, b.superseded})
 	if err != nil {
 		return out, err
 	}

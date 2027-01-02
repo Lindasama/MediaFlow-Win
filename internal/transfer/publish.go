@@ -86,11 +86,12 @@ var ErrRecovery = errors.New("文件操作未完成，请检查媒体库并重�
 // Check the entire bundle before the first rename, including shared artwork.
 // An untracked transfer cannot establish ownership of an existing file.
 func (b *bundle) preflight(ctx context.Context, c *claim) error {
-	return b.checkFiles(ctx, c, true)
+	return b.checkFiles(ctx, c, true, true)
 }
 
-func (b *bundle) checkFiles(ctx context.Context, c *claim, dirExists bool) error {
+func (b *bundle) checkFiles(ctx context.Context, c *claim, dirExists, allowExternal bool) error {
 	planned := map[string]bool{}
+	var keep map[*item]bool
 	for _, i := range b.items {
 		path, err := parser.Absolute(i.target)
 		if err != nil {
@@ -115,8 +116,8 @@ func (b *bundle) checkFiles(ctx context.Context, c *claim, dirExists bool) error
 				return err
 			}
 		}
+		shared := filepath.Dir(path) == b.library && (filepath.Base(path) == "poster.jpg" || filepath.Base(path) == "fanart.jpg" || filepath.Base(path) == "tvshow.nfo" || filepath.Base(path) == "movie.nfo")
 		if c != nil {
-			shared := filepath.Dir(path) == b.library && (filepath.Base(path) == "poster.jpg" || filepath.Base(path) == "fanart.jpg" || filepath.Base(path) == "tvshow.nfo" || filepath.Base(path) == "movie.nfo")
 			i.prior, err = c.db.PriorFile(ctx, path, c.record, shared)
 			if errors.Is(err, database.ErrOwnership) {
 				return fmt.Errorf("%w: %s (%v)", ErrConflict, path, err)
@@ -133,8 +134,35 @@ func (b *bundle) checkFiles(ctx context.Context, c *claim, dirExists bool) error
 			return err
 		}
 		if err != nil || i.prior.Path == "" || !info.Mode().IsRegular() || info.Size() != i.prior.Size || info.ModTime().UnixNano() != i.prior.Modified {
+			// Only a new video can coexist with external work-level metadata.
+			// Never relax replacement, rebind, episode NFO, or subtitle checks.
+			if allowExternal && c != nil && shared && b.items[0].prior.Path == "" && err == nil && info.Mode().IsRegular() && info.Size() > 0 {
+				if keep == nil {
+					keep = make(map[*item]bool)
+				}
+				keep[i] = true
+				b.preserved = append(b.preserved, database.PublishedFile{Path: path, Size: info.Size(), Modified: info.ModTime().UnixNano()})
+				if i.prior.Path != "" {
+					b.superseded = append(b.superseded, i.prior)
+				}
+				continue
+			}
 			return fmt.Errorf("%w: %s 缺少有效清单或已被修改", ErrConflict, path)
 		}
+	}
+	if len(keep) > 0 {
+		if err := b.checkPreserved(c.record); err != nil {
+			return err
+		}
+		write := b.items[:0]
+		for _, i := range b.items {
+			if keep[i] {
+				b.total -= i.info.Size()
+			} else {
+				write = append(write, i)
+			}
+		}
+		b.items = write
 	}
 	if old := b.items[0].prior; old.Path != "" {
 		files, err := c.db.Files(ctx, old.Owners[0])
@@ -256,6 +284,9 @@ func (b *bundle) attempt(ctx context.Context, report func(Progress), c *claim) (
 	meter.Phase = ""
 	meter.Status = database.Verifying
 	meter.emit()
+	if err = b.checkPreserved(r); err != nil {
+		return result, err
+	}
 	for _, i := range b.items {
 		if err = i.verify(); err != nil {
 			return result, err
@@ -286,7 +317,7 @@ func (b *bundle) attempt(ctx context.Context, report func(Progress), c *claim) (
 		finish, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
 		defer cancel()
 		t.committing = true
-		if err = db.CompleteWithArt(finish, r.ID, b.video, b.pendingArt, result.manifest); err != nil {
+		if err = db.CompleteWithArt(finish, r.ID, b.video, b.pendingArt, result.manifest, b.superseded...); err != nil {
 			return result, fmt.Errorf("入库登记失败: %w", err)
 		}
 	}

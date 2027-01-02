@@ -27,7 +27,7 @@
      <tr v-for="r in rows" :key="r.id" :class="{chosen:chosen.includes(r.id)}">
       <td class="check" v-if="view==='review'"><input type="checkbox" :aria-label="'选择 '+base(r.source_path)" v-model="chosen" :value="r.id"></td>
       <td class="fileCol"><div class="flex gap-3 items-center">
-       <div class="fileIcon"><ico name="film"></ico><img v-if="view==='history'&&r.status==='COMPLETED'&&r.target_path" loading="lazy" :src="'/api/records/'+r.id+'/poster'" alt="" @error="$event.target.hidden=true"></div>
+       <div class="fileIcon"><ico name="film"></ico><img v-if="view==='history'&&r.status==='COMPLETED'&&r.target_path" loading="lazy" :src="'/api/records/'+r.id+'/poster'" alt="" @load="fitPoster" @error="$event.target.hidden=true"></div>
        <div class="min-w-0"><div class="filename" :title="r.source_path">{{view==='history'?r.source_path:base(r.source_path)}}</div>
        <div class="sub" v-if="view==='review'" :title="r.source_path">{{r.source_path.slice(0,-base(r.source_path).length)}}</div>
        <div class="sub" v-if="view==='history'">{{(r.title||'未匹配')+' · '+bytes(r.file_size)}}</div>

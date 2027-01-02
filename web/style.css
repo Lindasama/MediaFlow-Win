@@ -162,7 +162,7 @@ th.check{width:54px}.check input{display:block}
 .dialog form button{height:var(--control)}
 .matches{max-height:33vh;overflow:auto;display:grid;gap:6px;margin:15px 0}
 .matches button{height:auto;white-space:normal;justify-content:start;text-align:left;padding:10px 14px;gap:14px}
-.matches img{width:42px;border-radius:4px}.matches small{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;color:#98a6b4;margin-top:4px;font-size:12px}
+.matches img{width:42px;height:63px;flex:none;object-fit:cover;border-radius:4px}.matches small{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;color:#98a6b4;margin-top:4px;font-size:12px}
 .matches .picked{border-color:var(--mint);background:var(--selected)}
 .episodeMap{max-height:22vh;overflow:auto;margin-bottom:16px;border:1px solid var(--line);border-radius:8px}
 .episodeMap>div{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:14px;align-items:center;padding:9px 12px;font-size:12px;overflow-wrap:anywhere}

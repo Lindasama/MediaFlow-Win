@@ -34,7 +34,7 @@
 .airCards{display:grid;min-width:0;flex:1;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
 .airCards button{padding:0;min-width:0;justify-content:flex-start;height:var(--air-height);text-align:left;overflow:hidden;gap:14px;border:1px solid #363f53;background:#252b3b}
 .airCards button:hover:not(:disabled){border-color:#81b599}
-.airPoster{height:100%;aspect-ratio:2/3;flex:none;display:grid;place-items:center;background:#343f55;color:var(--muted);position:relative}
+.airPoster{height:100%;aspect-ratio:2/3;flex:none;display:grid;place-items:center;background:#343f55;color:var(--muted);position:relative;overflow:hidden}
 .airPoster img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
 .airInfo{display:grid;gap:4px;color:var(--muted);font-size:12px;min-width:0;padding-right:10px;flex:1}
 .airInfo strong{font-size:15px;font-weight:600;color:var(--text);overflow:hidden;text-overflow:ellipsis}

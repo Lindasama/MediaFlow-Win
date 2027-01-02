@@ -1,8 +1,8 @@
 ![RinSort · 凛序，Windows 影视文件重命名与目录整理工具](docs/images/cover.png)
 
 <p align="center">
-  <strong><a href="https://github.com/Lindasama/RinSort/releases/download/v1.8.3/RinSort-v1.8.3-windows-amd64.zip">下载 v1.8.3 · Windows x64 便携版</a></strong>
- 　·　<a href="https://github.com/Lindasama/RinSort/releases/tag/v1.8.3">更新说明</a>
+  <strong><a href="https://github.com/Lindasama/RinSort/releases/download/v1.8.4/RinSort-v1.8.4-windows-amd64.zip">下载 v1.8.4 · Windows x64 便携版</a></strong>
+ 　·　<a href="https://github.com/Lindasama/RinSort/releases/tag/v1.8.4">更新说明</a>
  　·　<a href="#第一次整理">快速开始</a>
  　·　<a href="docs/windows.md#从-mediaflow-win-更名升级">从旧版升级</a>
  　·　<a href="docs/guide.md">使用指南</a>
@@ -29,11 +29,13 @@ D:\Media\Anime\BDrip\
 
 在「详细预演」里能先看到匹配依据、目标路径、字幕数量和预计写入量。遇到同名冲突、集数歧义或无法确认的特别篇，可以先核对，再决定是否入库。
 
+如果 Emby 已写入或更新了作品元数据，新增视频时 RinSort 会核对作品 NFO 中的来源和 ID。核对通过后，预演会列出将保留的外部文件。新下载的海报保留原图比例，网页显示时等比铺满卡片。
+
 ![仪表盘展示文件复制进度、任务队列和当前整理路径](docs/images/dashboard.png)
 
 ## 第一次整理
 
-> 已在使用 MediaFlow-Win 的用户请手动下载这次更新，先阅读[更名升级说明](docs/windows.md#从-mediaflow-win-更名升级)。[下载 SHA-256 校验文件](https://github.com/Lindasama/RinSort/releases/download/v1.8.3/RinSort-v1.8.3-windows-amd64.zip.sha256)
+> 已在使用 MediaFlow-Win 的用户请手动下载这次更新，先阅读[更名升级说明](docs/windows.md#从-mediaflow-win-更名升级)。[下载 SHA-256 校验文件](https://github.com/Lindasama/RinSort/releases/download/v1.8.4/RinSort-v1.8.4-windows-amd64.zip.sha256)
 
 1. 下载 Releases 中的 Windows x64 便携包，解压到下载源和媒体库以外的可写文件夹。双击 `RinSort.exe`，打开 [本机控制台](http://127.0.0.1:8080/)。无需另装数据库或 Web 服务。
 2. 打开「系统设置 → 目录与扫描」，设置下载源和整理目标。建议先用只放一集视频的测试目录。NAS 请填 `\\NAS\Media` 这样的共享路径。

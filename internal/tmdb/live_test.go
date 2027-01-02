@@ -141,7 +141,7 @@ func TestConfiguredTMDBPoster(t *testing.T) {
 		}
 	}()
 	img, err := jpeg.DecodeConfig(bytes.NewReader(readFile(t, p.Directory(), "poster.jpg")))
-	if err != nil || img.Width*3 != img.Height*2 {
+	if err != nil || !validDimensions(img.Width, img.Height) {
 		t.Fatal(img.Width, img.Height, err)
 	}
 	t.Logf("verified %d×%d JPEG and %d sidecars", img.Width, img.Height, len(p.Files()))

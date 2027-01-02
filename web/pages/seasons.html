@@ -31,7 +31,7 @@
      :aria-label="'查看 '+s.title+' 第 '+s.season+' 季详情'" @click="openSeason(s)">
     <span class="wallArt" :style="{'--tint':(s.id*47)%360}">
      <span class="wallFallback" aria-hidden="true"><ico name="film"></ico><strong>{{s.title}}</strong></span>
-     <img v-if="s.poster_id" :key="s.poster_id" :src="'/api/records/'+s.poster_id+'/poster'" loading="lazy" decoding="async" alt="" @error="$event.target.hidden=true">
+     <img v-if="s.poster_id" :key="s.poster_id" :src="'/api/records/'+s.poster_id+'/poster'" loading="lazy" decoding="async" alt="" @load="fitPoster" @error="$event.target.hidden=true">
      <span class="wallLabels"><b>S{{String(s.season).padStart(2,'0')}}</b><b v-if="s.state==='issue'||s.repair_ids?.length" class="attention">需处理</b><b v-else-if="s.missing.length" class="gap">缺 {{s.missing.length}} 集</b><b v-else-if="s.caught_up&&s.broadcast==='连载中'" class="caught">已追平</b></span>
      <span class="wallNumbers"><span>{{s.collected}} / {{s.expected||'—'}} 集</span><span>{{Object.keys(s.folders).join(' · ')}}</span></span>
      <span class="wallMeter" v-if="s.expected"><i :style="{width:Math.min(100,100*s.collected/s.expected)+'%'}"></i></span>

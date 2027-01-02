@@ -34,12 +34,17 @@ func (s *Store) ClaimTransfer(ctx context.Context, id int64, source string, m Id
 func (s *Store) CompleteTransfer(ctx context.Context, id int64, target string, files ...PublishedFile) error {
 	return s.CompleteWithArt(ctx, id, target, nil, files)
 }
-func (s *Store) CompleteWithArt(ctx context.Context, id int64, target string, art []string, files []PublishedFile) error {
+func (s *Store) CompleteWithArt(ctx context.Context, id int64, target string, art []string, files []PublishedFile, external ...PublishedFile) error {
 	path, err := parser.Absolute(target)
 	if err != nil {
 		return err
 	}
 	return s.fileTransaction(ctx, id, PublishFiles, func(tx *sql.Tx) error {
+		for _, old := range external {
+			if err := releaseExternal(ctx, tx, id, path, old); err != nil {
+				return err
+			}
+		}
 		result, err := tx.ExecContext(ctx, `UPDATE media_records SET target_path=?,status=?,error_msg=NULL,updated_at=CURRENT_TIMESTAMP
  WHERE id=? AND status=?`, path, Completed, id, Verifying)
 		if err != nil {

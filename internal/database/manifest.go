@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
@@ -89,6 +90,48 @@ func receipts(ctx context.Context, tx *sql.Tx, id int64) ([]PublishedFile, error
 	}
 	return files, nil
 }
+
+// Release stale claims on a shared file that another application rewrote.
+// This runs inside the new video's commit. Undo must never own that file.
+func releaseExternal(ctx context.Context, tx *sql.Tx, id int64, target string, prior PublishedFile) error {
+	r, err := readRecord(tx.QueryRowContext(ctx, recordSQL+"WHERE id=?", id))
+	if err != nil {
+		return err
+	}
+	lib, nfo := filepath.Dir(target), "movie.nfo"
+	if r.MediaType == "tv" {
+		lib, nfo = filepath.Dir(lib), "tvshow.nfo"
+	}
+	name := filepath.Base(prior.Path)
+	if !strings.EqualFold(filepath.Dir(prior.Path), lib) || (name != nfo && name != "poster.jpg" && name != "fanart.jpg") {
+		return ErrOwnership
+	}
+	key := fileKey(prior.Path)
+	var current PublishedFile
+	if err = getJSON(ctx, tx, key, &current); err != nil {
+		return err
+	}
+	if current.Path != prior.Path || current.Size != prior.Size || current.Modified != prior.Modified ||
+		len(current.Owners) == 0 || !slices.Equal(current.Owners, prior.Owners) {
+		return ErrOwnership
+	}
+	for _, owner := range current.Owners {
+		var paths []string
+		if err = getJSON(ctx, tx, manifestKey(owner), &paths); err != nil {
+			return err
+		}
+		pos := slices.IndexFunc(paths, func(path string) bool { return strings.EqualFold(path, prior.Path) })
+		if pos <= 0 {
+			return ErrOwnership
+		}
+		if err = setJSON(ctx, tx, manifestKey(owner), slices.Delete(paths, pos, pos+1)); err != nil {
+			return err
+		}
+	}
+	_, err = tx.ExecContext(ctx, "DELETE FROM file_owners WHERE key=?", key)
+	return err
+}
+
 func detach(ctx context.Context, tx *sql.Tx, id int64) error {
 	files, err := receipts(ctx, tx, id)
 	if err != nil {

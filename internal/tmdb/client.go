@@ -8,7 +8,6 @@ import (
 	"errors"
 	"fmt"
 	"image"
-	"image/draw"
 	"image/jpeg"
 	_ "image/png"
 	"maps"
@@ -156,6 +155,10 @@ func (c *Client) artwork(ctx context.Context, link string, poster bool, provider
 		ReportPreview(ctx, provider+" · 获取背景图")
 	}
 	key := fmt.Sprintf("art:%s:%t:%s", provider, poster, link)
+	if provider == "tmdb" && poster {
+		// Previously cached TMDB posters may already contain black padding.
+		key = "art:tmdb:poster-original:" + link
+	}
 	return c.cache.get(ctx, key, func() ([]byte, error) {
 		req, err := http.NewRequestWithContext(ctx, http.MethodGet, link, nil)
 		if err != nil {
@@ -180,20 +183,8 @@ func (c *Client) artwork(ctx context.Context, link string, poster bool, provider
 		if provider == "tmdb" && !poster && w <= h {
 			return nil, fmt.Errorf("TMDB 背景图需要横版图片，收到 %d×%d", w, h)
 		}
-		if provider == "tmdb" && poster && 3*w != 2*h {
-			// TMDB's w500 fixes the width only. Center the complete image
-			// on the smallest 2:3 canvas so titles at the edges survive.
-			unit := max((w+1)/2, (h+2)/3)
-			pw, ph := 2*unit, 3*unit
-			if !validDimensions(pw, ph) {
-				return nil, fmt.Errorf("poster canvas too large: %dx%d", pw, ph)
-			}
-			canvas := image.NewRGBA(image.Rect(0, 0, pw, ph))
-			draw.Draw(canvas, canvas.Bounds(), image.Black, image.Point{}, draw.Src)
-			offset := image.Pt((pw-w)/2, (ph-h)/2)
-			draw.Draw(canvas, image.Rectangle{Min: offset, Max: offset.Add(img.Bounds().Size())}, img, img.Bounds().Min, draw.Over)
-			img = canvas
-		} else if format == "jpeg" {
+		// Keep the provider's full frame. Only the web UI fits it to a card.
+		if format == "jpeg" {
 			return raw, nil
 		}
 		var dst bytes.Buffer

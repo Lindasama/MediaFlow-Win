@@ -41,8 +41,8 @@ func seedPreviewSeries(t *testing.T, c config.Config) {
 		disk.Put(key, []byte(data), expires)
 	}
 	for key, rect := range map[string]image.Rectangle{
-		"art:tmdb:true:https://image.tmdb.org/t/p/w500/cover.jpg": image.Rect(0, 0, 20, 30),
-		"art:tmdb:false:https://image.tmdb.org/t/p/w1280/bg.jpg":  image.Rect(0, 0, 32, 18),
+		"art:tmdb:poster-original:https://image.tmdb.org/t/p/w500/cover.jpg": image.Rect(0, 0, 20, 30),
+		"art:tmdb:false:https://image.tmdb.org/t/p/w1280/bg.jpg":             image.Rect(0, 0, 32, 18),
 	} {
 		var buf bytes.Buffer
 		if err := jpeg.Encode(&buf, image.NewGray(rect), nil); err != nil {

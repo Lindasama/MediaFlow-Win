@@ -97,7 +97,7 @@ func (e *Engine) rebindInput(ctx context.Context, db *database.Store, line Libra
 	if err != nil {
 		return "", err
 	}
-	if err = b.checkFiles(ctx, &claim{db: db, record: next}, exists); err != nil {
+	if err = b.checkFiles(ctx, &claim{db: db, record: next}, exists, false); err != nil {
 		return "", err
 	}
 	video := b.items[0]

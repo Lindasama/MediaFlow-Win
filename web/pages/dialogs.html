@@ -78,6 +78,7 @@
        <div v-if="i.detail.message" class="path errorText">{{i.detail.message}}</div>
        <div class="path muted" v-if="i.detail.check">预计写入 {{bytes(i.detail.bytes)}} · 外挂字幕 {{i.detail.subtitles}} 个</div>
        <details v-if="i.detail.replaces?.length"><summary class="warn">将更新 {{i.detail.replaces.length}} 个已有文件</summary><div class="path" v-for="path in i.detail.replaces">{{path}}</div></details>
+       <details v-if="i.detail.preserves?.length"><summary class="accepted">保留 {{i.detail.preserves.length}} 个外部元数据文件（不覆盖）</summary><div class="path" v-for="path in i.detail.preserves">{{path}}</div></details>
        <div class="errorText" v-if="scanSummary.collisions.has(i.ref)">与勾选项中的其他版本冲突，请只保留一份。</div>
       </template>
       <div v-else class="path">{{i.match}} <span class="muted" v-if="i.folder">· 预计 {{i.folder}}</span></div>

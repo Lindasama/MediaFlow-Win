@@ -3,6 +3,7 @@ package transfer
 import (
 	"bytes"
 	"context"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -28,8 +29,11 @@ func (i *item) resumable(ctx context.Context, c *claim) error {
 		return ErrConflict
 	}
 	raw, err := c.db.Setting(ctx, resumeKey(c.record.ID))
+	if errors.Is(err, sql.ErrNoRows) {
+		return fmt.Errorf("%w: 断点未登记，未复用或覆盖 %s.part。请确认没有其他传输，将该文件移出媒体库后按原绑定重试", ErrConflict, i.target)
+	}
 	if err != nil {
-		return fmt.Errorf("%w: 断点未登记，保留原文件 (%v)", ErrConflict, err)
+		return fmt.Errorf("无法读取断点记录，保留原文件: %w", err)
 	}
 	var cp checkpoint
 	if err = json.Unmarshal([]byte(raw), &cp); err != nil || cp.ID == "" || cp != i.stamp(cp.ID) {

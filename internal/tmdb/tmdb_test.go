@@ -242,8 +242,8 @@ func TestMovie(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if name == "poster.jpg" && img.Bounds().Size() != image.Pt(500, 750) {
-			t.Fatal("poster was not normalized", img.Bounds())
+		if name == "poster.jpg" && img.Bounds().Size() != image.Pt(500, 708) {
+			t.Fatal("poster dimensions changed", img.Bounds())
 		}
 	}
 	stage := p.Directory()
@@ -259,7 +259,7 @@ func TestMovie(t *testing.T) {
 }
 
 func TestPosterFormats(t *testing.T) {
-	for _, size := range []image.Point{{500, 750}, {500, 749}, {500, 707}, {500, 800}, {500, 500}, {501, 747}} {
+	for _, size := range []image.Point{{500, 750}, {500, 749}, {500, 707}, {500, 708}, {500, 800}, {500, 500}, {501, 747}} {
 		t.Run(fmt.Sprintf("%dx%d", size.X, size.Y), func(t *testing.T) {
 			src := image.NewGray(image.Rectangle{Max: size})
 			draw.Draw(src, src.Bounds(), image.White, image.Point{}, draw.Src)
@@ -286,23 +286,46 @@ func TestPosterFormats(t *testing.T) {
 				t.Fatal(err)
 			}
 			out := img.Bounds().Size()
-			if out.X*3 != out.Y*2 || out.X < size.X || out.Y < size.Y {
-				t.Fatal("incorrect canvas", out)
-			}
-			if size == out && !bytes.Equal(data, buf.Bytes()) {
-				t.Fatal("standard poster re-encoded")
-			}
-			topLeft := out.Sub(size).Div(2)
-			for _, corner := range []image.Point{topLeft, topLeft.Add(size).Sub(image.Pt(1, 1))} {
-				if red, _, _, _ := img.At(corner.X, corner.Y).RGBA(); red < 0xe000 {
-					t.Fatal("content lost", corner)
-				}
+			if out != size || !bytes.Equal(data, buf.Bytes()) {
+				t.Fatalf("expected unmodified %v JPEG, got %v", size, out)
 			}
 			if _, err := c.artwork(context.Background(), server.URL, false, "tmdb"); err == nil {
 				t.Fatal("poster incorrectly reused for backdrop")
 			}
 		})
 	}
+}
+
+func TestPosterSkipsPaddedCache(t *testing.T) {
+	c, err := NewClient(config.Config{AppDir: t.TempDir(), Hybrid: true, TMDBKey: "test"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var buf bytes.Buffer
+	if err := jpeg.Encode(&buf, image.NewGray(image.Rect(0, 0, 50, 71)), nil); err != nil {
+		t.Fatal(err)
+	}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if _, err := w.Write(buf.Bytes()); err != nil {
+			t.Error(err)
+		}
+	}))
+	defer srv.Close()
+	c.cache.disk.Put("art:tmdb:true:"+srv.URL, []byte("old padded poster"), time.Now().Add(time.Hour))
+	check := func() {
+		t.Helper()
+		data, err := c.artwork(context.Background(), srv.URL, true, "tmdb")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !bytes.Equal(data, buf.Bytes()) {
+			t.Fatal("expected the original JPEG instead of a padded cache entry")
+		}
+	}
+	check()
+	srv.Close()
+	c.cache = responseCache{disk: c.cache.disk}
+	check()
 }
 
 func TestConcurrentSeries(t *testing.T) {

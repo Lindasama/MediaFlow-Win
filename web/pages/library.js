@@ -77,6 +77,39 @@ const libraryPage = {
   libraryBusy(){return this.busy||this.libraryJob.running},
  },
  methods:{
+  fitPoster({target:img}){
+   img.hidden=false;
+   img.style.scale='';
+   // Older TMDB w500 posters sometimes have black padding baked into
+   // a 500×750 JPEG. Never change the file or zoom every dark poster.
+   if(img.naturalWidth!==500||img.naturalHeight!==750)return;
+   const canvas=document.createElement('canvas');
+   canvas.width=40;
+   canvas.height=750;
+   const ctx=canvas.getContext('2d');
+   if(!ctx)return;
+   let pixels;
+   try{
+    ctx.drawImage(img,0,0,canvas.width,canvas.height);
+    pixels=ctx.getImageData(0,0,canvas.width,canvas.height).data;
+   }catch{return} // Canvas readback can be disabled by browser privacy settings.
+   const darkRow=y=>{
+    const start=y*canvas.width*4;
+    for(let i=start;i<start+canvas.width*4;i+=4){
+     if(pixels[i]+pixels[i+1]+pixels[i+2]>48)return false;
+    }
+    return true;
+   };
+   let top=0,bottom=0;
+   while(top<=125&&darkRow(top))top++;
+   while(bottom<=125&&darkRow(749-bottom))bottom++;
+   const edge=Math.max(top,bottom);
+   if(Math.min(top,bottom)<4||edge>125||Math.abs(top-bottom)>3)return;
+   // Account for any rows already clipped by object-fit: cover.
+   const cover=Math.max(1,img.clientWidth*1.5/img.clientHeight);
+   const scale=750/(750-2*(edge+1))/cover;
+   if(scale>1)img.style.scale=String(scale);
+  },
   seasonKey(s){return [s.provider,s.id,s.season].join('/')},
   episodeRanges(numbers){
    const ranges=[];

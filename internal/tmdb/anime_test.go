@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"image"
+	"image/jpeg"
 	"image/png"
 	"io"
 	"net/http"
@@ -147,7 +148,11 @@ func TestAnimeSources(t *testing.T) {
 		t.Fatal(err)
 	}
 	data, err := c.artwork(ctx, srv.URL+"/cover", true, "anilist")
-	if err != nil || !bytes.HasPrefix(data, []byte{0xff, 0xd8}) {
-		t.Fatal("PNG not converted", err)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := jpeg.DecodeConfig(bytes.NewReader(data))
+	if err != nil || cfg.Width != 48 || cfg.Height != 60 {
+		t.Fatalf("expected original PNG dimensions after JPEG conversion, got %dx%d: %v", cfg.Width, cfg.Height, err)
 	}
 }

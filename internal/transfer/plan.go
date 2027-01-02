@@ -71,6 +71,8 @@ type input struct {
 
 type bundle struct {
 	pendingArt     []string
+	preserved      []database.PublishedFile // external sidecars, never published or owned
+	superseded     []database.PublishedFile // stale receipts to release only on commit
 	reserve        uint64
 	library, video string
 	items          []*item // video first, published last
