@@ -29,6 +29,8 @@ type Config struct {
 	BackupDays      int               `json:"backup_days,omitempty"`
 	GlobalSeries    bool              `json:"global_series,omitempty"`
 	TitleProvider   string            `json:"title_provider,omitempty"`
+	ArtQuality      string            `json:"art_quality,omitempty"`
+	ExtraArt        *bool             `json:"extra_art,omitempty"`
 	ArtProvider     string            `json:"art_provider,omitempty"`
 	PlotProvider    string            `json:"plot_provider,omitempty"`
 	Resume          bool              `json:"resume_transfers,omitempty"`
@@ -87,7 +89,7 @@ type Config struct {
 }
 
 func defaults() Config {
-	return Config{Port: DefaultPort, AnimeDownloads: true, TargetType: "nas", Layout: "categorized", QBMode: "directory", Provider: "tmdb", Fallbacks: []string{"bangumi", "anilist", "tmdb"}, SeriesMemory: true, BangumiAliases: true, SourcePaths: []string{}, Categories: []string{"movies", "tv", "电影", "剧集"}, Replacements: map[string]string{}, ScanMinutes: 30}
+	return Config{ArtQuality: "original", Port: DefaultPort, AnimeDownloads: true, TargetType: "nas", Layout: "categorized", QBMode: "directory", Provider: "tmdb", Fallbacks: []string{"bangumi", "anilist", "tmdb"}, SeriesMemory: true, BangumiAliases: true, SourcePaths: []string{}, Categories: []string{"movies", "tv", "电影", "剧集"}, Replacements: map[string]string{}, ScanMinutes: 30}
 }
 
 func (c Config) WebUI() bool { return c.QBMode == "webui_auto" || c.QBMode == "webui_preview" }

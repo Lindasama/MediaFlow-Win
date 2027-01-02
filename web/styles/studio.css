@@ -75,6 +75,8 @@ a:focus-visible,button:focus-visible{outline:2px solid var(--mint)}
  .dashboard .overviewCard{padding-block:var(--space);gap:12px}
 }
 @media(min-width:961px) and (max-height:740px){
+ main.dashboard{--space:10px}
+ .dashboard .overviewCard{gap:10px}
  .brand{padding-block:14px 19px}
  nav{gap:2px}
  .service{padding-block:4px}

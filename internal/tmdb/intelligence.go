@@ -40,6 +40,7 @@ func globalMatch(items []database.Series, f parser.Filename) (database.Series, b
 
 type recognitionKey struct{}
 type recognition struct {
+	artOnly  bool
 	score    int
 	evidence []string
 	ids      database.ProviderIDs
@@ -82,6 +83,15 @@ func (c *Client) enrich(ctx context.Context, f parser.Filename, m *Metadata) {
 			note(ctx, 0, provider+" 简介")
 		}
 		if c.artProvider == provider {
+			if extra.LogoURL != "" {
+				m.LogoURL = extra.LogoURL
+			}
+			if extra.SeasonURL != "" {
+				m.SeasonURL = extra.SeasonURL
+			}
+			if extra.StillURL != "" {
+				m.StillURL = extra.StillURL
+			}
 			if extra.PosterURL != "" {
 				m.PosterURL = extra.PosterURL
 				m.posterFrom = provider

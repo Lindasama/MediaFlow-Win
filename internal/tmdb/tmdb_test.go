@@ -93,7 +93,7 @@ func (m *mockAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			// A valid portrait that used to fail every episode sharing it.
 			rect = image.Rect(0, 0, 500, 708)
 		}
-		if path == "/img/w1280/bad.jpg" {
+		if strings.HasSuffix(path, "/bad.jpg") {
 			if _, err := w.Write([]byte("not a JPEG")); err != nil {
 				m.t.Error(err)
 			}
@@ -127,7 +127,7 @@ func (m *mockAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			response = `{"results":[{"id":3,"original_title":"Film","release_date":"1997-01-01"},{"id":7,"original_title":"Film","release_date":"2021-02-03"}]}`
 		}
 	case "/3/movie/7", "/3/movie/8":
-		if q.Get("append_to_response") != "credits" {
+		if q.Get("append_to_response") != "credits,images" || q.Get("include_image_language") != "zh,ja,en,null" {
 			m.t.Error("credits not requested")
 		}
 		response = `{"id":7,"title":"影片 & 中文","original_title":"Film","overview":"<故事> & 更多","release_date":"2021-02-03","poster_path":"/poster.jpg","backdrop_path":"/fan.jpg","genres":[{"name":"剧情"}],"credits":{"cast":[{"name":"演员","character":"主角","profile_path":"/actor.jpg"}],"crew":[{"name":"导演","job":"Director"},{"name":"作者","job":"Writer"}]}}`
@@ -164,7 +164,7 @@ func mockClient(t *testing.T) (*Client, *mockAPI, string) {
 	srv := httptest.NewServer(m)
 	t.Cleanup(srv.Close)
 	source := t.TempDir()
-	c, err := NewClient(config.Config{TMDBKey: "test-secret", SourcePaths: []string{source}})
+	c, err := NewClient(config.Config{TMDBKey: "test-secret", ArtQuality: "standard", SourcePaths: []string{source}})
 	if err != nil {
 		t.Fatal(err)
 	}

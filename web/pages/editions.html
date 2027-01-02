@@ -14,7 +14,7 @@
   <div v-if="!editionRows.length&&!refreshError" class="panel seasonTools sub">{{editionData.items.length?'没有匹配的版本':'暂无多版或暂存记录。同一动画正片入库蓝光与网络版后，可在这里逐集选择。'}}</div>
   <section v-for="g in editionRows.slice(0,editionLimit)" :key="seasonKey(g)+'/'+g.episode" class="panel seasonTools edition">
    <div class="seasonHeading">
-    <div><h2>{{g.title}}　<span class="episodeCode">S{{String(g.season).padStart(2,'0')}}E{{String(g.episode).padStart(2,'0')}}</span></h2>
+    <div><h2><span>{{g.title}}</span><span class="episodeCode">S{{String(g.season).padStart(2,'0')}}E{{String(g.episode).padStart(2,'0')}}</span></h2>
      <div class="sub">{{providers[g.provider]}} #{{g.id}} · {{g.keep?'本集不自动洗版':'跟随全局设置'}}</div>
     </div>
     <button v-if="liveVersions(g).length&&(g.keep||liveVersions(g).length>1)" :disabled="busy" @click="editionAction(g,liveVersions(g)[0],g.keep?'auto':'keep')">{{g.keep?'跟随全局':'保留双版'}}</button>

@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"net/url"
 	"strconv"
 	"strings"
 	"time"
@@ -55,7 +54,8 @@ func (ep Episode) isFinale() bool {
 func today() string { return time.Now().Format(time.DateOnly) }
 
 type seasonDetails struct {
-	Number    int `json:"season_number"`
+	Poster    string `json:"poster_path"`
+	Number    int    `json:"season_number"`
 	Episodes  []Episode
 	Broadcast Broadcast `json:"-"`
 }
@@ -135,7 +135,9 @@ func (c *Client) season(ctx context.Context, d details, n int) (seasonDetails, e
 	}
 	if !valid {
 		b.Ended = false
-		c.cache.retrySoon(fmt.Sprintf("/tv/%d?append_to_response=credits&language=zh-CN", d.ID), fmt.Sprintf("/tv/%d/season/%d?language=zh-CN", d.ID, n))
+		query := detailQuery()
+		query.Set("language", "zh-CN")
+		c.cache.retrySoon(fmt.Sprintf("/tv/%d?%s", d.ID, query.Encode()), fmt.Sprintf("/tv/%d/season/%d?language=zh-CN", d.ID, n))
 	} else if declared && final.isFinale() && final.AirDate != "" {
 		last, next := d.LastEpisode, d.NextEpisode
 		// A generic "next episode" or a mid-season break is insufficient.
@@ -209,7 +211,7 @@ func (p tmdbCatalog) Broadcast(ctx context.Context, id, n int) (Broadcast, error
 		return Broadcast{}, errors.New("请配置 TMDB API Key")
 	}
 	var d details
-	if err := c.request(ctx, fmt.Sprintf("/tv/%d", id), url.Values{"append_to_response": {"credits"}}, &d); err != nil {
+	if err := c.request(ctx, fmt.Sprintf("/tv/%d", id), detailQuery(), &d); err != nil {
 		return Broadcast{}, err
 	}
 	if d.ID != id {

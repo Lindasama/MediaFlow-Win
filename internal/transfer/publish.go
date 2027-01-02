@@ -116,7 +116,7 @@ func (b *bundle) checkFiles(ctx context.Context, c *claim, dirExists, allowExter
 				return err
 			}
 		}
-		shared := filepath.Dir(path) == b.library && (filepath.Base(path) == "poster.jpg" || filepath.Base(path) == "fanart.jpg" || filepath.Base(path) == "tvshow.nfo" || filepath.Base(path) == "movie.nfo")
+		shared := filepath.Dir(path) == b.library && (artFile(path) || filepath.Base(path) == "tvshow.nfo" || filepath.Base(path) == "movie.nfo")
 		if c != nil {
 			i.prior, err = c.db.PriorFile(ctx, path, c.record, shared)
 			if errors.Is(err, database.ErrOwnership) {
@@ -133,10 +133,26 @@ func (b *bundle) checkFiles(ctx context.Context, c *claim, dirExists, allowExter
 		if err != nil && !errors.Is(err, os.ErrNotExist) {
 			return err
 		}
+		if err == nil && i.prior.Path != "" && info.Mode().IsRegular() && info.Size() == i.prior.Size && info.ModTime().UnixNano() == i.prior.Modified && artFile(path) {
+			reuse, checkErr := keepExistingArt(path, i.source)
+			if checkErr != nil {
+				return checkErr
+			}
+			if reuse {
+				if keep == nil {
+					keep = make(map[*item]bool)
+				}
+				keep[i] = true
+				b.reused = append(b.reused, i.prior)
+				continue
+			}
+		}
 		if err != nil || i.prior.Path == "" || !info.Mode().IsRegular() || info.Size() != i.prior.Size || info.ModTime().UnixNano() != i.prior.Modified {
-			// Only a new video can coexist with external work-level metadata.
+			// Only a new video can coexist with external work-level metadata
+			// or an existing, unclaimed thumbnail for that exact episode.
 			// Never relax replacement, rebind, episode NFO, or subtitle checks.
-			if allowExternal && c != nil && shared && b.items[0].prior.Path == "" && err == nil && info.Mode().IsRegular() && info.Size() > 0 {
+			externalThumb := c != nil && i.prior.Path == "" && strings.HasSuffix(path, "-thumb.jpg") && allowedFile(c.record, b.library, path)
+			if allowExternal && c != nil && (shared || externalThumb) && b.items[0].prior.Path == "" && err == nil && info.Mode().IsRegular() && info.Size() > 0 {
 				if keep == nil {
 					keep = make(map[*item]bool)
 				}
@@ -170,7 +186,33 @@ func (b *bundle) checkFiles(ctx context.Context, c *claim, dirExists, allowExter
 			return err
 		}
 		for _, f := range files {
-			if !planned[strings.ToLower(f.Path)] && len(f.Owners) == 1 {
+			if planned[strings.ToLower(f.Path)] {
+				continue
+			}
+			// Optional art may no longer be offered, or downloads may be
+			// disabled. Keep its receipt only for the same verified release.
+			if allowExternal && supplementalFile(f.Path) && allowedFile(c.record, b.library, f.Path) {
+				shared := strings.EqualFold(filepath.Dir(f.Path), b.library)
+				prior, err := c.db.PriorFile(ctx, f.Path, c.record, shared)
+				if err != nil {
+					return err
+				}
+				if prior.Path == "" || prior.Size != f.Size || prior.Modified != f.Modified {
+					return ErrConflict
+				}
+				native, err := checkStamp(prior, nil)
+				if err != nil {
+					return fmt.Errorf("%w: %s (%v)", ErrConflict, f.Path, err)
+				}
+				for _, suffix := range []string{".part", ".bak", ".undo"} {
+					if err = absent(native + suffix); err != nil {
+						return err
+					}
+				}
+				b.reused = append(b.reused, prior)
+				continue
+			}
+			if len(f.Owners) == 1 {
 				return fmt.Errorf("%w: 新版本缺少原配套文件 %s", ErrConflict, f.Path)
 			}
 		}
@@ -297,6 +339,13 @@ func (b *bundle) attempt(ctx context.Context, report func(Progress), c *claim) (
 		}
 		result.Files = append(result.Files, path)
 		result.manifest = append(result.manifest, database.PublishedFile{Path: path, Size: i.info.Size(), Modified: i.modified})
+	}
+	for _, f := range b.reused {
+		if _, err = checkStamp(f, sourceDir); err != nil {
+			return result, err
+		}
+		result.manifest = append(result.manifest, f)
+		result.Files = append(result.Files, f.Path)
 	}
 	for _, i := range b.items[1:] {
 		if err = i.backup(ctx, t); err != nil {

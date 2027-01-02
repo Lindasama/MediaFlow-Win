@@ -13,9 +13,26 @@ const app=Vue.createApp({
   groups,providers,states,view:'queue',host:location.host,data:{progress:{}},stats:{},offline:false,refreshError:'',
   lan:{},serviceState:'',serial:0,busy:false,toast:null,routeVersion:0,poller:null,nextFilter:'',mountedUI:false
  },...pages.map(page=>page.state())),
- watch:{embyDraft(){this.embyReport=null}},
+ watch:{
+  embyDraft(){this.embyReport=null},
+  overlay(open,previous){
+   if(!previous)this.returnFocus=document.activeElement;
+   this.$nextTick(()=>{
+    if(open){
+     const dialog=this.$refs.overlayPanel;
+     if(dialog){dialog.scrollTop=0;dialog.focus({preventScroll:true})}
+    }else{
+     this.returnFocus?.focus({preventScroll:true});
+     this.returnFocus=null
+    }
+   })
+  }
+ },
  computed:{
   ...Object.assign({},...pages.map(page=>page.computed)),
+  overlay(){
+   return ['serviceState','libraryChoice','job','restoreChoice','preview','edit','undo','binding'].find(key=>this[key])
+  },
   current(){return sectionFor(this.view)||navigation[0]},
   scanPage(){return ['dashboard','queue','sources'].includes(this.view)}
  },
@@ -23,7 +40,11 @@ const app=Vue.createApp({
   ...Object.assign({},...pages.map(page=>page.methods)),
   bytes(n){return fmtBytes(n).join(' ')},
   base(s){return s?.split(/[\\/]/).pop()},
-  date(s){return new Date(s).toLocaleString('zh-CN',{month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hour12:false})},
+  date(s){
+   if(s==null||s===''||String(s).startsWith('0001-01-01'))return '—';
+   const d=new Date(s);
+   return Number.isNaN(d.getTime())?'—':d.toLocaleString('zh-CN',{month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hour12:false})
+  },
   duration(n){let t=Math.floor(n/1e9);return [Math.floor(t/3600),Math.floor(t/60)%60,t%60].map(x=>String(x).padStart(2,'0')).join(':')},
   go(tab){location.hash=tab},
   reloadPage(){location.reload()},
@@ -72,7 +93,7 @@ const app=Vue.createApp({
      c.network_retries??=2;
      for(const k of ['resume_transfers','allow_missing_art','global_series','tray'])c[k]??=false;
      for(const k of ['reserve_gb','backup_keep','backup_days'])c[k]??=0;
-     c.library_targets??={};c.organize_rules??=[];c.title_provider??='';c.plot_provider??='';c.art_provider??='';
+     c.library_targets??={};c.organize_rules??=[];c.title_provider??='';c.plot_provider??='';c.art_provider??='';c.art_quality||='original';c.extra_art??=true;
      if(this.group===7&&lan.local)this.adminAction();
      this.cfg={...c,aliases:JSON.stringify(c.aliases||[],null,2),qb_mappings:c.qb_mappings||[],source_paths:(c.source_paths||[]).join('\n'),categories:(c.categories||[]).join(', '),regex_replacements:JSON.stringify(c.regex_replacements||{},null,2)}
      this.savedDraft=this.draftKey()

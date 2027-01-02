@@ -85,7 +85,7 @@ func (s *Scheduler) startLibrary(parent context.Context, req transfer.LibraryReq
 	if !req.Confirm || len(req.Version) != 64 && auto.root == nil {
 		return l.status, errors.New("请先核对操作范围")
 	}
-	if (req.Action == transfer.Rebind || req.Action == transfer.Repair) && s.Paused() {
+	if (req.Action == transfer.UpgradeArt || req.Action == transfer.Rebind || req.Action == transfer.Repair) && s.Paused() {
 		return l.status, errors.New("队列已暂停，请恢复队列后再修复")
 	}
 	ctx, cancel := context.WithCancel(parent)
@@ -101,7 +101,7 @@ func (s *Scheduler) startLibrary(parent context.Context, req transfer.LibraryReq
 		status := &l.status
 		status.Running = false
 		status.Name = ""
-		label := map[string]string{transfer.Rebind: "重新整理", transfer.Clear: "清除记录", transfer.UndoBatch: "批量回滚", transfer.Repair: "缺失修复"}[req.Action]
+		label := map[string]string{transfer.UpgradeArt: "图片升级", transfer.Rebind: "重新整理", transfer.Clear: "清除记录", transfer.UndoBatch: "批量回滚", transfer.Repair: "缺失修复"}[req.Action]
 		if status.Auto {
 			label = "自动" + label
 		}
@@ -150,6 +150,17 @@ func (s *Scheduler) runLibrary(ctx context.Context, req transfer.LibraryRequest,
 			}
 			s.refresh(dir)
 		}
+	}
+	if req.Action == transfer.UpgradeArt {
+		if s.Paused() {
+			return errors.New("队列已暂停，停止图片升级")
+		}
+		if err = s.engine.ApplyArtwork(ctx, s.db, req, plan); err != nil {
+			return err
+		}
+		changed(plan.Items[0].Record)
+		progress(1)
+		return nil
 	}
 	if req.Action == transfer.Rebind {
 		for i, line := range plan.Items {

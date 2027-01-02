@@ -334,7 +334,7 @@ func (e *Engine) validateLog(op database.FileJournal) error {
 			base = strings.TrimSuffix(s.To, ".part")
 		case s.From == s.To+".part" && op.Kind != database.RemoveFiles:
 			base = s.To
-		case s.To == s.From+".bak" && op.Kind == database.PublishFiles:
+		case s.To == s.From+".bak" && (op.Kind == database.PublishFiles || op.Kind == database.RepairFiles && artFile(s.From)):
 		case s.To == s.From+".undo" && op.Kind != database.PublishFiles && op.Kind != database.RepairFiles:
 		case dest != "" && parser.Within(lib, s.From):
 			rel, err := filepath.Rel(lib, s.From)

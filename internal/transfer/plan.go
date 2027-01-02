@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"unicode/utf16"
 
@@ -17,6 +18,8 @@ import (
 )
 
 type Engine struct {
+	skipExtraArt     bool
+	artQuality       string
 	replacements     map[string]string
 	targets          map[string]string
 	rules            []config.Rule
@@ -38,7 +41,7 @@ func New(cfg config.Config) (*Engine, error) {
 	if err != nil {
 		return nil, err
 	}
-	e := &Engine{replacements: cfg.Replacements, targets: targets, rules: cfg.Rules, resume: cfg.Resume, reserve: uint64(cfg.ReserveGB) << 30, root: root, layout: cfg.Layout, archive: cfg.AutoArchive, upgrade: cfg.AutoUpgradeBD, retention: cfg.RetentionDays}
+	e := &Engine{skipExtraArt: cfg.ExtraArt != nil && !*cfg.ExtraArt, artQuality: cfg.ArtQuality, replacements: cfg.Replacements, targets: targets, rules: cfg.Rules, resume: cfg.Resume, reserve: uint64(cfg.ReserveGB) << 30, root: root, layout: cfg.Layout, archive: cfg.AutoArchive, upgrade: cfg.AutoUpgradeBD, retention: cfg.RetentionDays}
 	for _, s := range cfg.SourcePaths {
 		p, err := parser.Absolute(s)
 		if err != nil {
@@ -70,6 +73,7 @@ type input struct {
 }
 
 type bundle struct {
+	reused         []database.PublishedFile
 	pendingArt     []string
 	preserved      []database.PublishedFile // external sidecars, never published or owned
 	superseded     []database.PublishedFile // stale receipts to release only on commit
@@ -200,6 +204,9 @@ func (e *Engine) plan(ctx context.Context, in input) (*bundle, error) {
 			longest = s.suffix
 		}
 	}
+	if slices.Contains(in.files, "episode-thumb.jpg") && len(utf16.Encode([]rune(longest))) < len("-thumb.jpg") {
+		longest = "-thumb.jpg"
+	}
 	library, video, episodeNFO, err := e.names(in, longest)
 	if err != nil {
 		return nil, err
@@ -229,20 +236,36 @@ func (e *Engine) plan(ctx context.Context, in input) (*bundle, error) {
 		expected["tvshow.nfo"] = b.library
 		expected[episodeNFO] = filepath.Dir(b.video)
 	}
+	stem := strings.TrimSuffix(b.video, filepath.Ext(b.video))
+	if slices.Contains(in.files, "logo.png") {
+		expected["logo.png"] = b.library
+	}
+	if episodeNFO != "" {
+		season := tmdb.SeasonPosterName(in.meta.Episode.Season)
+		if slices.Contains(in.files, season) {
+			expected[season] = b.library
+		}
+		if slices.Contains(in.files, "episode-thumb.jpg") {
+			expected["episode-thumb.jpg"] = filepath.Dir(b.video)
+		}
+	}
 	for _, file := range in.files {
 		dir, ok := expected[file]
 		if !ok {
 			return nil, fmt.Errorf("unexpected metadata file %q", file)
 		}
 		delete(expected, file)
-		if err = b.add(filepath.Join(stage, file), filepath.Join(dir, file)); err != nil {
+		dest := filepath.Join(dir, file)
+		if file == "episode-thumb.jpg" {
+			dest = stem + "-thumb.jpg"
+		}
+		if err = b.add(filepath.Join(stage, file), dest); err != nil {
 			return nil, err
 		}
 	}
 	if len(expected) != 0 {
 		return nil, errors.New("incomplete metadata bundle")
 	}
-	stem := strings.TrimSuffix(b.video, filepath.Ext(b.video))
 	for _, s := range subs {
 		if err = b.add(s.source, stem+s.suffix); err != nil {
 			return nil, err

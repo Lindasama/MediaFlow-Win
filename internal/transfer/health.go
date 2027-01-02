@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"image"
 	"os"
 	"path/filepath"
 	"sort"
@@ -23,13 +24,15 @@ type Finding struct {
 }
 
 type Health struct {
-	At        time.Time      `json:"at"`
-	Scanned   int            `json:"scanned"`
-	Managed   int            `json:"managed"`
-	Issues    int            `json:"issues"`
-	Counts    map[string]int `json:"counts"`
-	Items     []Finding      `json:"items"`
-	Available *uint64        `json:"available,omitempty"`
+	Artwork   []ArtworkFinding `json:"artwork,omitempty"`
+	ArtCount  int              `json:"art_count"`
+	At        time.Time        `json:"at"`
+	Scanned   int              `json:"scanned"`
+	Managed   int              `json:"managed"`
+	Issues    int              `json:"issues"`
+	Counts    map[string]int   `json:"counts"`
+	Items     []Finding        `json:"items"`
+	Available *uint64          `json:"available,omitempty"`
 }
 
 func (h *Health) add(kind, path, advice string) {
@@ -69,6 +72,8 @@ func (e *Engine) CheckLibrary(ctx context.Context, db *database.Store, progress 
 			}
 			total.Scanned += h.Scanned
 			total.Managed += h.Managed
+			total.ArtCount += h.ArtCount
+			total.Artwork = append(total.Artwork, h.Artwork[:min(len(h.Artwork), 1000-len(total.Artwork))]...)
 			total.Issues += h.Issues
 			for k, v := range h.Counts {
 				total.Counts[k] += v
@@ -188,6 +193,18 @@ func (e *Engine) CheckLibrary(ctx context.Context, db *database.Store, progress 
 					h.add("无法读取", path, statErr.Error())
 				} else if !stat.Mode().IsRegular() || stat.Size() != f.Size || stat.ModTime().UnixNano() != f.Modified {
 					h.add("文件改动", path, "大小或修改时间与清单不同，请先核对外部修改或备份。")
+				} else if limit := e.targetWidth(path); limit > 0 && live[k] > 0 {
+					dim, readErr := readDimensions(path)
+					if readErr != nil {
+						if !errors.Is(readErr, image.ErrFormat) {
+							h.add("图片读取失败", path, readErr.Error())
+						}
+					} else if dim.Width < limit {
+						h.ArtCount++
+						if len(h.Artwork) < 1000 {
+							h.Artwork = append(h.Artwork, ArtworkFinding{RecordID: live[k], Path: path, Current: dim, Target: limit})
+						}
+					}
 				}
 				continue
 			}

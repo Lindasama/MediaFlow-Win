@@ -10,13 +10,10 @@
 .mfLine input[type="checkbox"]{width:16px;height:16px;vertical-align:middle;margin:0 6px 0 0}
 .mfLine label:has(input[type="checkbox"]){display:flex;align-items:center;gap:3px}
 .mfTools input[hidden]{display:none}
-.mfColumns,.mfCalendar,.mfRebind{display:grid;gap:12px;grid-template-columns:repeat(auto-fit,minmax(min(100%,145px),1fr));align-items:end}
+.mfColumns,.mfRebind{display:grid;gap:12px;grid-template-columns:repeat(auto-fit,minmax(min(100%,145px),1fr));align-items:end}
 .mfRule{display:grid;gap:16px;padding:16px;border:1px solid var(--line);border-radius:12px;background:var(--field);min-width:0}
 .mfRebind label{display:grid;gap:6px;min-width:0}
 .mfRebind :is(input,select),.mfTools :is(input,select){max-width:100%;min-width:0}
-.mfCalendar button{display:grid;gap:5px;min-width:0;height:auto;text-align:left;justify-content:stretch;padding:12px;font-size:13px}
-.mfCalendar button strong{color:var(--violet)}
-.mfCalendar span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .mfList{max-height:310px;overflow:auto;font-size:13px}
 .mfList .mfLine{border-top:1px solid var(--line);padding:10px 0}
 @media(max-width:550px){.mfTools{padding:14px}.mfRule{padding:10px}.mfRule .mfLine input:not([type="checkbox"]){width:100%}}
@@ -29,6 +26,7 @@
 .vault pre,.vaultList{max-height:260px;overflow:auto}
 .vault input[type=file]{max-width:100%;font-size:12px}
 .vault select,.vault .mapRow label{min-width:0;max-width:100%}
+.vault .mapRow output{grid-area:2/1/auto/-1;white-space:pre-wrap}
 .vaultStats{display:grid;grid-template-columns:repeat(6,1fr);gap:12px;margin:18px 0}
 .vaultStats div{background:var(--field);padding:12px 14px;border-radius:8px;border:1px solid var(--line)}
 .vaultStats small{color:#a3b3c3;font-size:12px}
@@ -154,14 +152,16 @@ th.check{width:54px}.check input{display:block}
 .settingTabs button{height:36px;font-size:14px;padding:0 18px}.settingTabs .picked{color:var(--mint);background:var(--selected)}
 .fields{margin-top:23px}label{display:block;font-size:13px;min-width:0;color:#c8d2dc}label input,label textarea,label select{display:block;margin-top:7px}label span,.hint{display:block;font-size:12px;color:var(--muted);margin-top:6px}
 .hint{padding:0 var(--gutter) 16px;margin:0}.command p,.dialog p{margin:15px 0;color:#a8b3bf;font-size:13px}.command textarea{margin-bottom:14px}
-.overlay{position:fixed;inset:0;background:#06090ccc;backdrop-filter:blur(5px);z-index:20;display:grid;place-items:center;padding:14px}
-.dialog{position:relative;width:min(610px,100%);max-height:90vh;overflow:auto;box-shadow:0 26px 90px #0008}
+body:has(.overlay){overflow:hidden}
+.overlay{position:fixed;inset:0;background:#06090ccc;backdrop-filter:blur(5px);z-index:20;display:grid;grid-template:minmax(0,1fr)/minmax(0,1fr);place-items:center;padding:14px}
+.dialog{position:relative;width:min(610px,100%);max-height:min(90vh,100%);max-height:min(90dvh,100%);overflow:auto;overscroll-behavior:contain;overflow-wrap:anywhere;box-shadow:0 26px 90px #0008}
 .x{position:absolute;top:19px;right:15px;background:none;border:0;width:34px}
-.dialog h2{padding-right:32px}
+.dialog h2{padding-right:32px;flex-wrap:wrap}
 .dialog form{margin-top:20px;display:grid;grid-template-columns:auto auto auto minmax(0,1fr) auto}
 .dialog form button{height:var(--control)}
-.matches{max-height:33vh;overflow:auto;display:grid;gap:6px;margin:15px 0}
+.matches{max-height:33vh;overflow:auto;display:grid;grid-template-columns:minmax(0,1fr);gap:6px;margin:15px 0}
 .matches button{height:auto;white-space:normal;justify-content:start;text-align:left;padding:10px 14px;gap:14px}
+.matches button>span{min-width:0;overflow-wrap:anywhere}
 .matches img{width:42px;height:63px;flex:none;object-fit:cover;border-radius:4px}.matches small{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;color:#98a6b4;margin-top:4px;font-size:12px}
 .matches .picked{border-color:var(--mint);background:var(--selected)}
 .episodeMap{max-height:22vh;overflow:auto;margin-bottom:16px;border:1px solid var(--line);border-radius:8px}
@@ -178,7 +178,7 @@ th.check{width:54px}.check input{display:block}
 .opRow,.backupRow{border-top:1px solid var(--line);padding:15px 0;font-size:13px;line-height:1.65;overflow-wrap:anywhere}
 .opRow{display:grid;grid-template-columns:105px minmax(0,1fr);gap:12px;align-items:baseline}
 .opRow small{display:block}
-.eventRow{grid-template-columns:20px 60px minmax(0,1fr);padding:14px 10px;cursor:pointer;align-items:start}
+.eventRow{grid-template-columns:20px 6em minmax(0,1fr);padding:14px 10px;cursor:pointer;align-items:start}
 .eventRow strong{margin-top:0}.eventRow input{margin-top:3px}
 .eventRow.unread{background:#acdfc008;box-shadow:inset 2px 0 var(--mint)}
 .opButtons button,.mapRow button,.backupRow button,.syncStatus button{font-size:12px;height:33px;padding-inline:12px}
@@ -213,7 +213,8 @@ th.check{width:54px}.check input{display:block}
 .mappingFields input[type=number]{padding:6px 7px;margin-top:4px}
 .seriesEditor{grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;align-items:end}
 .seriesEditor .wide{grid-column:1/-1}
-.episodeCode{font-variant-numeric:tabular-nums;color:var(--mint);font-size:14px}
+.edition .seasonHeading h2{align-items:baseline}
+.episodeCode{flex:none;white-space:nowrap;font-variant-numeric:tabular-nums;color:var(--mint);font-size:14px}
 .edition .sub{margin-top:5px}
 .edition .versionAdvice{margin-top:14px;padding:10px 12px;border-radius:7px;background:var(--field);font-size:12px;line-height:1.65}
 .editionRow{display:grid;grid-template-columns:minmax(190px,1fr) minmax(370px,1.6fr) 155px;gap:18px;align-items:center;border-top:1px solid var(--line);padding-top:16px;margin-top:16px}
@@ -293,7 +294,6 @@ th.check{width:54px}.check input{display:block}
 .repairRow{display:grid;grid-template-columns:16px minmax(0,1fr) auto;align-items:center;gap:12px;border-top:1px solid var(--line);padding:14px 0;font-size:13px}
 .repairRow .path{margin-top:4px;color:#b7c5d6}
 .historyUndo{display:flex;flex-direction:column;align-items:flex-end;gap:8px}
-.dialog #libraryTitle{flex-wrap:wrap}
 .dialog p.warn{color:var(--gold)}.dialog p.errorText{color:#ffaaa3}
 @media(max-width:767px){
  .historyUndo{flex-direction:row;gap:14px}

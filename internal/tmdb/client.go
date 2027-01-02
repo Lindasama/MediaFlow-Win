@@ -25,6 +25,8 @@ import (
 var ErrManualReview = errors.New("manual review required")
 
 type Client struct {
+	artQuality                               string
+	extraArt                                 bool
 	targets                                  map[string]string
 	allowMissingArt, globalSeries            bool
 	titleProvider, plotProvider, artProvider string
@@ -53,6 +55,9 @@ func NewClient(cfg config.Config) (*Client, error) {
 
 // NewLookup also supports manually chosen public sources before TMDB setup.
 func NewLookup(cfg config.Config) (*Client, error) {
+	if !config.ValidArtQuality(cfg.ArtQuality) {
+		return nil, errors.New("无效的元数据图片质量")
+	}
 	key := strings.TrimSpace(cfg.TMDBKey)
 	if cfg.Provider == "" {
 		cfg.Provider = "tmdb"
@@ -68,7 +73,7 @@ func NewLookup(cfg config.Config) (*Client, error) {
 	if err != nil {
 		return nil, err
 	}
-	c := &Client{targets: targets, allowMissingArt: cfg.AllowMissingArt, globalSeries: cfg.GlobalSeries, titleProvider: cfg.TitleProvider, plotProvider: cfg.PlotProvider, artProvider: cfg.ArtProvider,
+	c := &Client{artQuality: cfg.ArtQuality, extraArt: cfg.ExtraArt == nil || *cfg.ExtraArt, targets: targets, allowMissingArt: cfg.AllowMissingArt, globalSeries: cfg.GlobalSeries, titleProvider: cfg.TitleProvider, plotProvider: cfg.PlotProvider, artProvider: cfg.ArtProvider,
 		appDir:         cfg.AppDir,
 		bangumiAliases: cfg.BangumiAliases,
 		fallbacks:      append([]string(nil), cfg.Fallbacks...), seriesMemory: cfg.SeriesMemory,
@@ -148,7 +153,7 @@ func (c *Client) request(ctx context.Context, path string, q url.Values, dst any
 
 var imagePath = regexp.MustCompile(`^/[a-zA-Z0-9_-]+\.jpg$`)
 
-func (c *Client) artwork(ctx context.Context, link string, poster bool, provider string) ([]byte, error) {
+func (c *Client) artworkAt(ctx context.Context, link string, poster bool, provider string) ([]byte, error) {
 	if poster {
 		ReportPreview(ctx, provider+" · 获取海报")
 	} else {
@@ -174,7 +179,7 @@ func (c *Client) artwork(ctx context.Context, link string, poster bool, provider
 		}
 		w, h := cfg.Width, cfg.Height
 		if !validDimensions(w, h) {
-			return nil, fmt.Errorf("invalid artwork dimensions: %dx%d", w, h)
+			return nil, fmt.Errorf("%w: invalid artwork dimensions: %dx%d", errOversized, w, h)
 		}
 		img, _, err := image.Decode(bytes.NewReader(raw))
 		if err != nil {

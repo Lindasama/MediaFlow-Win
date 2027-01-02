@@ -30,9 +30,9 @@
 </head>
 <body>
 <div id="app" v-cloak>
-<aside>
+<aside :inert="!!overlay">
  <a href="#dashboard" class="brand flex items-center" aria-label="RinSort · 凛序 首页"><img src="/favicon.png?v=rin-cel2" alt="" width="38" height="38"><span>RinSort</span><small>凛序</small></a>
- <div class="eyebrow">工作空间 <span>v1.8.4</span></div>
+ <div class="eyebrow">工作空间 <span>v1.8.5</span></div>
  <side-menu :current="current.key" :review="stats.review" :unread="data.unread"></side-menu>
  <div class="orbit" aria-hidden="true">
   <svg viewBox="0 0 220 108" fill="none">
@@ -53,7 +53,7 @@
   <div class="host flex items-center gap-3"><div class="device"><ico name="desktop"></ico></div><div>服务地址<div class="muted mono">{{host}}</div></div></div>
  </div>
 </aside>
-<main :class="{dashboard:view==='dashboard'}">
+<main :class="{dashboard:view==='dashboard'}" :inert="!!overlay">
  <header class="flex items-center justify-between gap-3">
   <div class="flex items-center gap-4"><h1>{{current.name}}</h1>
   <span class="live" :class="{bad:offline}"><b></b>{{offline?'连接中断':'服务在线'}}</span></div>

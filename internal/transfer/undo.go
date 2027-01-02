@@ -10,6 +10,7 @@ import (
 
 	"mediaflow/internal/database"
 	"mediaflow/internal/parser"
+	"mediaflow/internal/tmdb"
 )
 
 func (e *Engine) library(r database.Record) (string, error) {
@@ -50,11 +51,11 @@ func allowedFile(r database.Record, lib, path string) bool {
 	base := filepath.Base(path)
 	if strings.EqualFold(filepath.Dir(path), lib) {
 		switch base {
-		case "poster.jpg", "fanart.jpg":
+		case "poster.jpg", "fanart.jpg", "logo.png":
 			return true
 		case "movie.nfo":
 			return r.MediaType == "movie"
-		case "tvshow.nfo":
+		case "tvshow.nfo", tmdb.SeasonPosterName(r.Season):
 			return r.MediaType == "tv"
 		}
 	}
@@ -68,6 +69,9 @@ func allowedFile(r database.Record, lib, path string) bool {
 		}
 	}
 	stem := strings.TrimSuffix(filepath.Base(r.Target), filepath.Ext(r.Target))
+	if r.MediaType == "tv" && base == stem+"-thumb.jpg" {
+		return true
+	}
 	_, ok := subtitleSuffix(stem, base)
 	return ok
 }

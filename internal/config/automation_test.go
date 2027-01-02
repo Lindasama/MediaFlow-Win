@@ -27,6 +27,8 @@ func TestAutomationProfileAndPriorities(t *testing.T) {
 	c.AllowMissingArt = true
 	c.GlobalSeries = true
 	c.ArtProvider = "anilist"
+	c.ArtQuality = "hd"
+	c.ExtraArt = new(bool)
 	c.BackupKeep = 5
 	c.Rules = []Rule{{Enabled: true, Name: "夜间", Category: "tv", MinMB: 2, Action: "window", Start: 22, End: 6}, {Name: "确认", Pattern: "ova", Enabled: true, Action: "review"}}
 	if _, err = c.Commit(dir); err != nil {
@@ -35,6 +37,14 @@ func TestAutomationProfileAndPriorities(t *testing.T) {
 	next, err := Load(dir)
 	if err != nil || !next.Resume || !next.AllowMissingArt || next.Targets["WEBrip"] != web || next.BackupKeep != 5 || next.ArtProvider != "anilist" {
 		t.Fatal(err)
+	}
+	if next.ArtQuality != "hd" || next.ExtraArt == nil || *next.ExtraArt {
+		t.Fatal("art settings lost")
+	}
+	bad := next
+	bad.ArtQuality = "unavailable"
+	if err = bad.Validate(dir); err == nil {
+		t.Fatal("unknown art quality accepted")
 	}
 	r := next.MatchRule("OVA.mkv", "TV", 2<<20)
 	date := time.Date(2026, 2, 1, 12, 0, 0, 0, time.Local)

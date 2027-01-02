@@ -34,15 +34,15 @@ func seedPreviewSeries(t *testing.T, c config.Config) {
 	disk := cache.New(c)
 	expires := time.Now().Add(time.Hour)
 	for key, data := range map[string]string{
-		"/search/tv?language=zh-CN&query=Show":            `{"results":[{"id":4,"original_name":"Show","first_air_date":"2020-02-01"}]}`,
-		"/tv/4?append_to_response=credits&language=zh-CN": `{"id":4,"name":"星旅","original_name":"Show","first_air_date":"2020-02-01","genres":[{"id":16,"name":"动画"}],"poster_path":"/cover.jpg","backdrop_path":"/bg.jpg","status":"Returning Series"}`,
-		"/tv/4/season/1?language=zh-CN":                   `{"season_number":1,"episodes":[{"id":41,"name":"出发","season_number":1,"episode_number":1},{"id":42,"name":"途中","season_number":1,"episode_number":2},{"id":43,"name":"抵达","season_number":1,"episode_number":3}]}`,
+		"/search/tv?language=zh-CN&query=Show": `{"results":[{"id":4,"original_name":"Show","first_air_date":"2020-02-01"}]}`,
+		"/tv/4?append_to_response=credits%2Cimages&include_image_language=zh%2Cja%2Cen%2Cnull&language=zh-CN": `{"id":4,"name":"星旅","original_name":"Show","first_air_date":"2020-02-01","genres":[{"id":16,"name":"动画"}],"poster_path":"/cover.jpg","backdrop_path":"/bg.jpg","status":"Returning Series"}`,
+		"/tv/4/season/1?language=zh-CN": `{"season_number":1,"episodes":[{"id":41,"name":"出发","season_number":1,"episode_number":1},{"id":42,"name":"途中","season_number":1,"episode_number":2},{"id":43,"name":"抵达","season_number":1,"episode_number":3}]}`,
 	} {
 		disk.Put(key, []byte(data), expires)
 	}
 	for key, rect := range map[string]image.Rectangle{
-		"art:tmdb:poster-original:https://image.tmdb.org/t/p/w500/cover.jpg": image.Rect(0, 0, 20, 30),
-		"art:tmdb:false:https://image.tmdb.org/t/p/w1280/bg.jpg":             image.Rect(0, 0, 32, 18),
+		"art:tmdb:poster-original:https://image.tmdb.org/t/p/original/cover.jpg": image.Rect(0, 0, 20, 30),
+		"art:tmdb:false:https://image.tmdb.org/t/p/original/bg.jpg":              image.Rect(0, 0, 32, 18),
 	} {
 		var buf bytes.Buffer
 		if err := jpeg.Encode(&buf, image.NewGray(rect), nil); err != nil {
@@ -367,7 +367,7 @@ func testWebUIPipeline(t *testing.T, repair bool) {
 		if err != nil || len(seasons) != 1 || len(seasons[0].RepairIDs) != 2 || len(seasons[0].LostVideos) != 2 || seasons[0].Collected != 0 || seasons[0].State != "issue" {
 			t.Fatal(seasons, err)
 		}
-		do := func(action transfer.LibraryRequest, want int) scheduler.LibraryStatus {
+		do := func(a *App, action transfer.LibraryRequest, want int) scheduler.LibraryStatus {
 			t.Helper()
 			payload := func() string {
 				body, err := json.Marshal(action)
@@ -399,7 +399,7 @@ func testWebUIPipeline(t *testing.T, repair bool) {
 			return scheduler.LibraryStatus{}
 		}
 		omitSecond.Store(true)
-		out := do(transfer.LibraryRequest{Action: "repair", IDs: ids}, 8)
+		out := do(a, transfer.LibraryRequest{Action: "repair", IDs: ids}, 8)
 		if out.Failed != 1 || !strings.Contains(out.Problem, "qBittorrent") {
 			t.Fatal(out)
 		}
@@ -409,7 +409,7 @@ func testWebUIPipeline(t *testing.T, repair bool) {
 			t.Fatal(err)
 		}
 		omitSecond.Store(false)
-		out = do(transfer.LibraryRequest{Action: "repair", IDs: ids}, 2)
+		out = do(a, transfer.LibraryRequest{Action: "repair", IDs: ids}, 2)
 		if out.Problem != "" || out.Current != 1 {
 			t.Fatal(out)
 		}
@@ -423,8 +423,48 @@ func testWebUIPipeline(t *testing.T, repair bool) {
 		if err != nil || len(seasons[0].RepairIDs) != 0 || seasons[0].Issue != "" {
 			t.Fatal(seasons, err)
 		}
+		// Open a fresh scheduler, as after changing the quality preference.
+		// Only the poster improves. Never send a WebUI or Emby request for an
+		// image-only edit on this fixture with Emby disabled.
+		hd := c
+		hd.ArtQuality = "hd"
+		var larger bytes.Buffer
+		if err = jpeg.Encode(&larger, image.NewGray(image.Rect(0, 0, 780, 1170)), nil); err != nil {
+			t.Fatal(err)
+		}
+		disk := cache.New(hd)
+		expires := time.Now().Add(time.Hour)
+		disk.Put("art:tmdb:poster-original:https://image.tmdb.org/t/p/w780/cover.jpg", larger.Bytes(), expires)
+		var same bytes.Buffer
+		if err = jpeg.Encode(&same, image.NewGray(image.Rect(0, 0, 32, 18)), nil); err != nil {
+			t.Fatal(err)
+		}
+		disk.Put("art:tmdb:false:https://image.tmdb.org/t/p/w1280/bg.jpg", same.Bytes(), expires)
+		hdQueue, err := scheduler.New(hd, base.db)
+		if err != nil {
+			t.Fatal(err)
+		}
+		hdApp, err := New(base.dir, hd, base.db, hdQueue)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer hdApp.CloseScans()
+		out = do(hdApp, transfer.LibraryRequest{Action: transfer.UpgradeArt, IDs: ids[:1]}, 1)
+		if out.Problem != "" || out.Current != 1 {
+			t.Fatal(out)
+		}
+		for _, record := range records {
+			if record == "" {
+				continue
+			}
+			cover := request(t, hdApp, "GET", record+"/poster", "", 200)
+			if !bytes.Equal([]byte(cover), larger.Bytes()) {
+				t.Fatal("updated shared artwork not visible")
+			}
+		}
+		assertLibraryState(t, a, 2, 0)
 		n := 1
-		out = do(transfer.LibraryRequest{Action: "undo", Provider: "tmdb", ID: 4, Season: &n}, 8)
+		out = do(a, transfer.LibraryRequest{Action: "undo", Provider: "tmdb", ID: 4, Season: &n}, 8)
 		if out.Problem != "" || len(history()) != 0 || len(exclusionList(t, a)) != 2 {
 			t.Fatal(out)
 		}

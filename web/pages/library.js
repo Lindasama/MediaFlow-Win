@@ -60,6 +60,14 @@ const libraryPage = {
   },
   heldVersions(){return this.editionData.items.flatMap(g=>g.versions.filter(v=>v.held))},
   findings(){return (this.health.report?.items||[]).filter(f=>!this.healthKind||f.kind===this.healthKind)},
+  artworkRows(){
+   const groups=new Map();
+   for(const f of this.health.report?.artwork||[]){
+    if(!groups.has(f.record_id))groups.set(f.record_id,{id:f.record_id,images:[]});
+    groups.get(f.record_id).images.push(f)
+   }
+   return [...groups.values()]
+  },
   repairRows(){
    const groups=new Map();
    for(const f of this.findings){
@@ -195,7 +203,7 @@ const libraryPage = {
    return this.run(async()=>{
     const plan=await api('library/plan','POST',request);
     if(this.seasonSelection&&this.view===view)this.closeSeason();
-    if(this.view===view)this.libraryChoice={request,plan,work,label:{rebind:'重新绑定本季',repair:'修复缺失文件',clear:'清除失效记录',undo:request.season==null?'整部回滚':'整季回滚'}[request.action]}
+    if(this.view===view)this.libraryChoice={request,plan,work,label:{upgrade_art:'升级图片',rebind:'重新绑定本季',repair:'修复缺失文件',clear:'清除失效记录',undo:request.season==null?'整部回滚':'整季回滚'}[request.action]}
    })
   },
   startLibrary(){

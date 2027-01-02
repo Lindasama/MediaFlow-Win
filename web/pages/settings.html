@@ -24,11 +24,12 @@
     </template>
     <label v-for="f in fields" :class="{'md:col-span-2':f[3]}" :key="f[0]">{{f[1]}}
      <select v-if="f[2]==='target'" v-model="cfg.target_type"><option value="nas">NAS 共享目录</option><option value="local">本地磁盘</option></select>
-     <select v-else-if="f[2]==='layout'" v-model="cfg.library_layout"><option value="categorized">Anime / AMovies / Movies / Episodes</option><option value="merged">Anime / Movies（含动画电影）/ Episodes</option><option value="legacy">兼容旧版 · 电影 / 剧集</option></select>
+     <select v-else-if="f[2]==='layout'" v-model="cfg.library_layout"><option value="categorized">Anime / AMovies / Movies / Episodes</option><option value="merged">合并电影 · Anime / Movies / Episodes</option><option value="legacy">兼容旧版 · 电影 / 剧集</option></select>
      <select v-else-if="f[2]==='discovery'" v-model="cfg.qb_mode"><option value="directory">本机通知与目录扫描</option><option value="webui_preview">WebUI · 手动预览后入队</option><option value="webui_auto">WebUI · 自动获取已完成任务</option></select>
      <select v-else-if="f[2]==='supplement'" v-model="cfg[f[0]]"><option value="">沿用主来源</option><option v-for="(name,key) in providers" :value="key">{{name}}</option></select>
      <select v-else-if="f[2]==='provider'" :value="cfg.metadata_provider" @change="chooseProvider($event.target.value)"><option v-for="(name,key) in providers" :value="key">{{name}}</option></select>
      <select v-else-if="f[2]==='fallback'" v-model="fallbackChoice"><option v-for="choice in fallbackOptions" :value="choice.value">{{choice.text}}</option></select>
+     <select v-else-if="f[2]==='quality'" v-model="cfg.art_quality"><option value="compact">节省空间 · 342 / 780</option><option value="standard">标准 · 500 / 1280</option><option value="hd">高清 · 780 / 1280</option><option value="original">原画 · 来源原始分辨率</option></select>
      <select v-else-if="f[2]==='memory'" v-model="cfg.series_memory"><option :value="true">开启记忆</option><option :value="false">暂停学习与复用</option></select>
      <select v-else-if="f[2]==='share'" v-model="cfg.share_mode" :disabled="!lan.local"><option value="">关闭</option><option value="publisher">发布端</option><option value="subscriber">订阅端</option></select>
      <select v-else-if="f[2]==='switch'" v-model="cfg[f[0]]" :disabled="['lan_enabled','protect_credentials'].includes(f[0])&&!lan.local"><option :value="true">开启</option><option :value="false">关闭</option></select>

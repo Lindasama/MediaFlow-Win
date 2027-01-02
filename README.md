@@ -1,8 +1,8 @@
 ![RinSort · 凛序，Windows 影视文件重命名与目录整理工具](docs/images/cover.png)
 
 <p align="center">
-  <strong><a href="https://github.com/Lindasama/RinSort/releases/download/v1.8.4/RinSort-v1.8.4-windows-amd64.zip">下载 v1.8.4 · Windows x64 便携版</a></strong>
- 　·　<a href="https://github.com/Lindasama/RinSort/releases/tag/v1.8.4">更新说明</a>
+  <strong><a href="https://github.com/Lindasama/RinSort/releases/download/v1.8.5/RinSort-v1.8.5-windows-amd64.zip">下载 v1.8.5 · Windows x64 便携版</a></strong>
+ 　·　<a href="https://github.com/Lindasama/RinSort/releases/tag/v1.8.5">更新说明</a>
  　·　<a href="#第一次整理">快速开始</a>
  　·　<a href="docs/windows.md#从-mediaflow-win-更名升级">从旧版升级</a>
  　·　<a href="docs/guide.md">使用指南</a>
@@ -35,7 +35,7 @@ D:\Media\Anime\BDrip\
 
 ## 第一次整理
 
-> 已在使用 MediaFlow-Win 的用户请手动下载这次更新，先阅读[更名升级说明](docs/windows.md#从-mediaflow-win-更名升级)。[下载 SHA-256 校验文件](https://github.com/Lindasama/RinSort/releases/download/v1.8.4/RinSort-v1.8.4-windows-amd64.zip.sha256)
+> 已在使用 MediaFlow-Win 的用户请手动下载这次更新，先阅读[更名升级说明](docs/windows.md#从-mediaflow-win-更名升级)。[下载 SHA-256 校验文件](https://github.com/Lindasama/RinSort/releases/download/v1.8.5/RinSort-v1.8.5-windows-amd64.zip.sha256)
 
 1. 下载 Releases 中的 Windows x64 便携包，解压到下载源和媒体库以外的可写文件夹。双击 `RinSort.exe`，打开 [本机控制台](http://127.0.0.1:8080/)。无需另装数据库或 Web 服务。
 2. 打开「系统设置 → 目录与扫描」，设置下载源和整理目标。建议先用只放一集视频的测试目录。NAS 请填 `\\NAS\Media` 这样的共享路径。
@@ -84,6 +84,27 @@ RinSort 可以直接向 qBittorrent WebUI 查询已完成且勾选的文件。We
 「媒体库 → 追番管理」把已入库的动画按季展示。海报来自本地媒体库，点开可以看缺集、重复版本和归档条件。点击「对照 qBittorrent」可以区分正在下载的集数和需要补找的集数。
 
 ![追番管理中的放送日历、海报与收集进度](docs/images/seasons.png)
+
+### 图片质量与旧库升级
+
+打开「系统设置 → 元数据与解析」，可以选择 TMDB 的海报和背景图质量。下表是请求的宽度，实际尺寸取决于来源。Bangumi、AniList 使用各自提供的图片。
+
+| 画质 | 海报宽度 | 背景图宽度 |
+| --- | --- | --- |
+| 节省空间 | 342 px | 780 px |
+| 标准 | 500 px | 1280 px |
+| 高清 | 780 px | 1280 px |
+| 原画（默认） | 原始宽度 | 原始宽度 |
+
+海报优先选中文，其次是日文和英文。同语言优先选分辨率较高的图。背景优先选无字图。原画超出单张 16 MiB、单边 8192 像素或总计 1600 万像素的限制，或服务器返回 404 时，主图和季度海报会尝试较小尺寸。保留原图比例，网页显示时才铺满卡片。
+
+默认同时尝试下载 PNG 徽标、季度海报和分集剧照，可关闭。缺少附图不妨碍入库。新生成的 NFO 会按来源提供的信息补充评分、票数、制作公司和国家或地区。分集使用自己的评分和票数。
+
+修改设置不会立即重写旧库。打开「媒体库 → 媒体库体检 → 开始体检」，在「图片清晰度」中逐条预览，再确认升级。原画档以海报 1000 px、背景图 1920 px、分集剧照 1280 px 为参考宽度。低于参考宽度的图片也可能已经是来源能提供的最大版本。
+
+升级只替换清单可核验、宽高均不缩小且至少一边增加的图片。共享图片只列一次。此操作保留视频、NFO 和外部图片，也不会为旧库补建从未登记过的附图。
+
+### 常见问题
 
 | 遇到的问题 | 处理方式 |
 | --- | --- |

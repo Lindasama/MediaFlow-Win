@@ -15,6 +15,23 @@
     </div>
    </div>
   </section>
+  <section class="panel seasonTools ops" v-if="health.report?.art_count">
+   <div class="seasonHeading"><h2>图片清晰度 <span class="count">{{health.report.art_count}} 张待核对</span></h2>
+    <a class="sub" href="#settings" @click="selectGroup(2)">调整图片质量 ›</a>
+   </div>
+   <p class="sub">仅检查已登记且未改动的图片。参考宽度用于筛选，实际尺寸以来源为准。预览后可逐条升级，共用图片只列一次。最多展示 1000 张。</p>
+   <article v-for="row in artworkRows.slice(0,healthLimit)" :key="row.id" class="artReview">
+    <div>
+     <strong>入库记录 #{{row.id}}</strong>
+     <div v-for="pic in row.images" :key="pic.path">
+      <div class="path muted">{{pic.path}}</div>
+      <span class="warn">{{pic.current.width}} × {{pic.current.height}}</span>　<span class="muted">参考宽度 {{pic.target_width}} px</span>
+     </div>
+    </div>
+    <button :disabled="libraryBusy||health.running" @click="planLibrary({action:'upgrade_art',ids:[row.id]})">预览图片升级</button>
+   </article>
+   <button v-if="artworkRows.length>healthLimit" @click="healthLimit+=60">显示更多图片</button>
+  </section>
   <section class="panel seasonTools ops" v-if="health.report">
    <div class="seasonHeading"><h2>核对清单</h2><span class="sub">{{date(health.report.at)}} · 最多展示前 1000 项</span></div>
    <div class="seasonTabs"><button :class="{active:!healthKind}" @click="healthKind=''">全部</button><button v-for="(n,k) in health.report.counts" :class="{active:healthKind===k}" @click="healthKind=k;healthLimit=60">{{k}} {{n}}</button></div>

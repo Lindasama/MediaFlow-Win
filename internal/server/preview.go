@@ -144,7 +144,7 @@ func (a *App) planProgress(ctx context.Context, progress func(int, int, string),
 		return p, errors.New("部分文件已变化、已有任务或不在当前下载清单中，本批未入队，请刷新核对")
 	}
 	p.Count = len(p.files)
-	data, err := json.Marshal([]any{a.cfg.Layout, a.cfg.AutoArchive, a.cfg.AutoUpgradeBD, a.cfg.Destination(), a.cfg.Targets, a.cfg.Rules, a.cfg.AllowMissingArt, a.cfg.GlobalSeries, a.cfg.TitleProvider, a.cfg.ArtProvider, a.cfg.PlotProvider, a.cfg.Aliases, a.cfg.ReserveGB, a.cfg.Resume, a.cfg.QBMode, a.cfg.MetadataOrder(), a.cfg.SeriesMemory, a.cfg.BangumiAliases, a.cfg.Replacements, p.Restore, p.files})
+	data, err := json.Marshal([]any{a.cfg.Layout, a.cfg.AutoArchive, a.cfg.AutoUpgradeBD, a.cfg.Destination(), a.cfg.Targets, a.cfg.Rules, a.cfg.AllowMissingArt, a.cfg.GlobalSeries, a.cfg.TitleProvider, a.cfg.ArtProvider, a.cfg.ArtQuality, a.cfg.ExtraArt, a.cfg.PlotProvider, a.cfg.Aliases, a.cfg.ReserveGB, a.cfg.Resume, a.cfg.QBMode, a.cfg.MetadataOrder(), a.cfg.SeriesMemory, a.cfg.BangumiAliases, a.cfg.Replacements, p.Restore, p.files})
 	if err != nil {
 		return p, err
 	}

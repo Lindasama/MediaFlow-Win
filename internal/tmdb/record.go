@@ -60,7 +60,7 @@ func (c *Client) seriesBinding(ctx context.Context, db *database.Store, source s
 
 // On retries and repairs, keep the publication identity fixed. Only reuse
 // supplementary IDs when both the title mapping and the episode mapping agree.
-func (c *Client) PrepareBound(ctx context.Context, db *database.Store, source string, b *Binding) (*Prepared, error) {
+func (c *Client) linkedBinding(ctx context.Context, db *database.Store, source string, b *Binding) (*Binding, error) {
 	if b != nil && b.MediaType == "tv" && !b.memory && c.seriesMemory && (c.plotProvider != "" || c.titleProvider != "" || c.artProvider != "") {
 		saved, _, _, err := c.seriesBinding(ctx, db, source, nil)
 		if err != nil && !errors.Is(err, ErrManualReview) {
@@ -72,7 +72,14 @@ func (c *Client) PrepareBound(ctx context.Context, db *database.Store, source st
 			b = &clone
 		}
 	}
-	return c.Prepare(ctx, source, b)
+	return b, nil
+}
+func (c *Client) PrepareBound(ctx context.Context, db *database.Store, source string, b *Binding) (*Prepared, error) {
+	linked, err := c.linkedBinding(ctx, db, source, b)
+	if err != nil {
+		return nil, err
+	}
+	return c.Prepare(ctx, source, linked)
 }
 
 // PreparePreview follows the same binding and fallback rules as a new queue

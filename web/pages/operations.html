@@ -1,12 +1,12 @@
 <div v-if="serviceState" class="overlay" role="status">
- <section class="panel dialog">
-  <h2>{{serviceState==='shutdown'?'已发送关闭请求':serviceState==='timeout'?'暂时无法重新连接':'正在重启 RinSort'}}</h2>
+ <section ref="overlayPanel" tabindex="-1" class="panel dialog" aria-labelledby="serviceTitle">
+  <h2 id="serviceTitle">{{serviceState==='shutdown'?'已发送关闭请求':serviceState==='timeout'?'暂时无法重新连接':'正在重启 RinSort'}}</h2>
   <p>{{serviceState==='shutdown'?'服务退出后可关闭此页面。需要使用时，在部署电脑上重新运行 RinSort.exe。':serviceState==='timeout'?'请检查部署电脑上的服务状态。':'任务队列正在重新加载，页面将在连接恢复后自动刷新。'}}</p>
   <button v-if="serviceState!=='restart'" @click="reloadPage">重新连接</button>
  </section>
 </div>
 <div v-if="libraryChoice" class="overlay" @click.self="closeDialog">
- <section class="panel dialog scanDialog" role="dialog" aria-modal="true" aria-labelledby="libraryTitle">
+ <section ref="overlayPanel" tabindex="-1" class="panel dialog scanDialog" role="dialog" aria-modal="true" aria-labelledby="libraryTitle">
   <button class="x" @click="closeDialog" aria-label="关闭"><ico name="x"></ico></button>
   <h2 id="libraryTitle">{{libraryChoice.label}} <span class="count">{{libraryChoice.plan.items.length}} 条记录</span></h2>
   <template v-if="libraryChoice.work">
@@ -16,6 +16,10 @@
     <button :class="{active:libraryChoice.request.season==null}" :disabled="busy" @click="planWork(libraryChoice.work,true)">整部作品 · 所有季</button>
    </div>
    <p class="errorText">将撤回所列在库版本，删除本批独占的 {{libraryChoice.plan.file_count}} 个文件。源视频加入排除管理。其他记录共用的文件和暂存版本会保留。</p>
+  </template>
+  <template v-else-if="libraryChoice.request.action==='upgrade_art'">
+   <p>将替换 {{libraryChoice.plan.file_count}} 张已登记的图片。共用海报或背景图会同时更新到使用它的分集。视频、NFO 和外部图片保持不变。</p>
+   <p class="warn" v-if="data.paused">请先恢复队列后再升级图片。</p>
   </template>
   <p v-else-if="libraryChoice.request.action==='rebind'" class="warn">逐集核验源文件，重新生成元数据和路径，撤回旧版独占文件。各集分别提交，停止或失败不会撤销已完成的集。{{data.paused?'请先恢复队列。':''}}</p>
   <p v-else-if="libraryChoice.request.action==='clear'" class="warn">只清除主视频已缺失的入库记录和归属信息，保留残留文件。不会加入排除，后续自动扫描可能重新入库。若想保留原有文件并补齐缺失，请改用修复。</p>
@@ -27,13 +31,21 @@
    <div v-for="item in libraryChoice.plan.items" :key="item.record.id">
     <strong>#{{item.record.id}} · {{item.record.title}}</strong>
     <span v-if="item.missing_video" class="warn">　视频已缺失</span>
+    <div v-if="item.images?.length" class="artChanges">
+     <div v-for="image in item.images" :key="image.path">
+      <div class="path">{{image.path}}</div>
+      <span class="muted">{{image.before.width}} × {{image.before.height}}</span> → <strong class="accepted">{{image.after.width}} × {{image.after.height}}</strong> · {{bytes(image.size)}}
+     </div>
+    </div>
+    <template v-else>
     <div class="path">{{item.record.target_path}}</div><div class="path accepted" v-if="item.next_target">→ {{item.next_target}}</div>
     <div class="path muted">来源　{{item.record.source_path}}</div>
     <details v-if="item.paths.length"><summary>涉及 {{item.paths.length}} 个文件</summary><div class="path" v-for="p in item.paths">{{p}}</div></details>
+    </template>
    </div>
   </div>
   <div class="restoreActions"><button @click="closeDialog" :disabled="busy">取消</button>
-   <button :class="['repair','rebind'].includes(libraryChoice.request.action)?'primary':'destructive'" :disabled="libraryBusy||(data.paused&&['repair','rebind'].includes(libraryChoice.request.action))" @click="startLibrary">确认{{libraryChoice.label}}</button>
+   <button :class="['repair','rebind','upgrade_art'].includes(libraryChoice.request.action)?'primary':'destructive'" :disabled="libraryBusy||(data.paused&&['repair','rebind','upgrade_art'].includes(libraryChoice.request.action))" @click="startLibrary">确认{{libraryChoice.label}}</button>
   </div>
  </section>
 </div>

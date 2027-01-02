@@ -37,6 +37,8 @@ const groups=[
  ['allow_missing_art','允许先入库再补图','switch',true,'','图片下载或校验失败时先保存视频与 NFO，后台重试补图。关闭时仍要求图片校验通过。'],
  ['title_provider','标题优先来源','supplement',true,'','可用于生成中文目录名。切换后建议先做详细预演，确认已有系列不会拆分目录。'],
  ['plot_provider','简介优先来源','supplement',false,'','在系列记忆中关联不同来源的 ID 后生效。'],
+ ['art_quality','元数据图片质量','quality',true,'','TMDB 海报 / 背景图宽度。原画优先使用来源原始分辨率，超限时尝试较小尺寸。Bangumi、AniList 使用各自可用的图片。已有入库图片可在媒体库体检中检查。'],
+ ['extra_art','补充徽标、季度海报和分集剧照','switch',true,'','TMDB 有可用图片时下载。缺少这些附加图片不影响视频入库。'],
  ['art_provider','图片优先来源','supplement',false,'','没有关联条目时沿用主来源。'],
  ['tmdb_api_key','TMDB API Key','password',true],
  ['regex_replacements','文件名正则替换','area',true,'{}','使用 JSON 对象，键是正则表达式，值是替换文本。'],
@@ -57,13 +59,13 @@ const groups=[
  {name:'分类与规则',icon:'nas',fields:[]},
  {name:'部署维护',icon:'terminal',fields:[]}
 ];
-const portableKeys=['auto_archive','auto_upgrade_bd','auto_repair','metadata_provider','metadata_fallbacks','bangumi_aliases','series_memory','regex_replacements','aliases','global_series','title_provider','art_provider','plot_provider','resume_transfers','reserve_gb','allow_missing_art','organize_rules','network_retries','scan_interval_minutes','anime_downloads','library_layout'];
+const portableKeys=['auto_archive','auto_upgrade_bd','auto_repair','metadata_provider','metadata_fallbacks','bangumi_aliases','series_memory','regex_replacements','aliases','global_series','title_provider','art_provider','art_quality','extra_art','plot_provider','resume_transfers','reserve_gb','allow_missing_art','organize_rules','network_retries','scan_interval_minutes','anime_downloads','library_layout'];
 function saveJSON(name,value){
  const link=document.createElement('a');
  link.href=URL.createObjectURL(new Blob([JSON.stringify(value,null,2)],{type:'application/json'}));
  link.download='RinSort-'+name+'.json';link.click();setTimeout(()=>URL.revokeObjectURL(link.href),5000)
 }
-const basicKeys=new Set(["source_paths","target_type","local_root","nas_unc_root","qb_mode","qb_url","qb_username","qb_password","qb_remote_root","anime_downloads","categories","metadata_provider","tmdb_api_key","emby_url","emby_api_key"]);
+const basicKeys=new Set(["source_paths","target_type","local_root","nas_unc_root","qb_mode","qb_url","qb_username","qb_password","qb_remote_root","anime_downloads","categories","metadata_provider","tmdb_api_key","art_quality","extra_art","emby_url","emby_api_key"]);
 function readMode(){
  try{return localStorage.getItem('mediaflow.settings.mode')==='advanced'}
  catch{return false}

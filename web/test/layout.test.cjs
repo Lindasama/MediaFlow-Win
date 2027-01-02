@@ -11,6 +11,67 @@ try {
   if (err.code !== 'MODULE_NOT_FOUND') throw err;
 }
 
+test('library calendar keeps dates, episodes and download rows inside their cards', {
+  skip: !playwright && 'Install Playwright to run the layout checks'
+}, async t => {
+  const {chromium} = require(playwright);
+  const browser=await chromium.launch({channel:process.env.MEDIAFLOW_TEST_BROWSER || 'chrome'});
+  t.after(()=>browser.close());
+  const page=await browser.newPage({viewport:{width:414,height:896},isMobile:true,hasTouch:true});
+  page.setDefaultTimeout(5000);
+  const items=['很长的番剧片名'.repeat(12),'Release'.repeat(16),'星旅'].map((title,i)=>({
+    provider:'tmdb',id:100+i,season:1,title,folders:{Serial:3},missing:[],duplicates:[],episodes:[],
+    collected:3,expected:12,broadcast:'连载中'
+  }));
+  const calendar=items.map((item,i)=>({...item,slots:[{
+    date:'2099-01-08',episode:101+i,at:i===2?0:Date.parse('2099-01-08T20:25:00+08:00')/1000,estimated:i===1
+  }]}));
+  const data={
+    '/api/dashboard':{stats:{},progress:{},qb_mode:'webui_auto'},
+    '/api/seasons':{items,calendar},
+    '/api/tracking/downloads':{at:'2027-01-02T12:02:00+08:00',url:'http://localhost:8080/',absent:[],
+      items:items.map(x=>({name:x.title+' - S01E03 [1080p]',progress:1,state:'queuedUP',status:'COMPLETED'}))}
+  };
+  await page.route('**/*',route=>{
+    const pathname=new URL(route.request().url()).pathname;
+    if(Object.hasOwn(data,pathname))return route.fulfill({json:data[pathname]});
+    return serveAsset(route,pathname.slice(1)||'index.html');
+  });
+  await page.goto('http://localhost/#seasons');
+  await page.getByRole('button',{name:'对照 qBittorrent'}).click();
+  await page.locator('.downloadList .mfLine').first().waitFor();
+  const cards=page.locator('.mfCalendar button');
+  assert.equal(await cards.count(),3);
+  assert.match(await cards.filter({hasText:'E102'}).innerText(),/约 20:25/);
+  assert.match(await cards.filter({hasText:'E103'}).innerText(),/时间待定/);
+  for(const width of [320,375,390,414,430,500,550,600,601,768,1024,1440]){
+    await page.setViewportSize({width,height:896});
+    const result=await page.evaluate(()=>{
+      const panel=document.querySelector('.trackingCalendar');
+      const boxes=[...panel.querySelectorAll('.mfCalendar button')].map(el=>el.getBoundingClientRect());
+      const overflows=[panel,...panel.querySelectorAll('.mfCalendar,button,.calendarWhen,.calendarWhen>*,.calendarEpisode,.calendarTitle,.downloadTools,.downloadList,.downloadList .mfLine')]
+        .filter(el=>el.scrollWidth>el.clientWidth+1).map(el=>el.className||el.tagName);
+      const row=panel.querySelector('.downloadList .mfLine');
+      const tabs=[...document.querySelectorAll('.trackingTools .seasonTabs button')];
+      return {overflows,columns:boxes.filter(b=>b.top===boxes[0].top).length,
+        filtersFit:tabs.length===5&&tabs.every(b=>b.offsetTop===tabs[0].offsetTop&&b.scrollWidth<=b.clientWidth+1),
+        stacked:row.lastElementChild.getBoundingClientRect().top>=row.firstElementChild.getBoundingClientRect().bottom};
+    });
+    assert.deepEqual(result.overflows,[],'calendar overflow at '+width);
+    if(width<=500){
+      assert.equal(result.columns,1);
+      assert.ok(result.filtersFit,'filters at '+width);
+    }
+    if(width>=768)assert.ok(result.columns>=2);
+    if(width<=600)assert.ok(result.stacked);
+  }
+  await page.setViewportSize({width:414,height:896});
+  await cards.filter({hasText:'E103'}).click();
+  assert.equal(await page.getByLabel('搜索追番').inputValue(),'星旅');
+  await page.getByLabel('筛选下载').fill('星旅');
+  assert.equal(await page.locator('.downloadList .mfLine').count(),1);
+});
+
 test('console aligns actions, checkboxes and form controls across breakpoints', {
   skip: !playwright && 'Install Playwright to run the layout checks'
 }, async t => {
@@ -37,7 +98,9 @@ test('console aligns actions, checkboxes and form controls across breakpoints', 
     ]},
     '/api/emby/check':{locations:[{category:'Serial',path:'D:/Media/Anime/Serial',root:'D:/Media',problem:'目录暂不可读'}]},
     '/api/exclusions':{items},
-    '/api/health':{report:{items:[
+    '/api/health':{report:{art_count:1,artwork:[
+      {record_id:3,path:file+'.poster.jpg',current:{width:500,height:750},target_width:1000}
+    ],items:[
       {kind:'文件缺失',path:file,record_id:1,video:true},
       {kind:'文件缺失',path:'D:\\Media\\poster.jpg',record_id:1},
       {kind:'文件缺失',path:'D:\\Media\\e03.zh.srt',record_id:2},
@@ -49,7 +112,7 @@ test('console aligns actions, checkboxes and form controls across breakpoints', 
       status:'MANUAL_REVIEW', updated_at:'2026-01-01T00:00:00Z'}], total:1},
     '/api/settings':{source_paths:['D:\\Anime'], qb_mode:'webui_auto', qb_mappings:[{remote:'/tv',local:'D:\\Anime'}],
       proxy:'http://localhost:7890',tmdb_api_key:'fixture',provider_proxies:{bangumi:'direct',anilist:'socks5://localhost:1080'}},
-    '/api/admin/status':{desktop:true,mode:'Windows 桌面',version:'1.8.4',sessions:[]},
+    '/api/admin/status':{desktop:true,mode:'Windows 桌面',version:'1.8.5',sessions:[]},
     '/api/rules/test':{rule:{action:'review',name:'示例命中'}},
     '/api/lan':{local:true,enabled:true,data_allowed:true,client_ip:'127.0.0.1'},
     '/api/data/status':{revision:'abcd1234',counts:{},migration:{counts:{}},cache:{bytes:0,limit:256}},
@@ -81,9 +144,6 @@ test('console aligns actions, checkboxes and form controls across breakpoints', 
     if (url.pathname==='/api/records/31/poster'){
       return route.fulfill({contentType:'image/jpeg',body:Buffer.from(paddedPoster,'base64')});
     }
-    if (url.pathname==='/favicon.png'){
-      return route.fulfill({path:require('node:path').join(__dirname,'../../internal/deploy/mediaflow.png')});
-    }
     if (url.pathname==='/api/records/32/poster')return route.fulfill({status:404});
     if (url.pathname==='/api/metadata/diagnose') {
       const {provider,direct,proxy,provider_proxies}=route.request().postDataJSON();
@@ -93,8 +153,18 @@ test('console aligns actions, checkboxes and form controls across breakpoints', 
       return route.fulfill({json:{provider,route:direct?'direct':'default',api:{state:'ok',ms:122},
         artwork:direct?{state:'ok',ms:56}:{state:'failed',ms:8000,message:'TLS 握手超时，请检查网络或代理'}}});
     }
+    if (url.pathname==='/api/library/jobs'&&route.request().method()==='POST'){
+      assert.deepEqual(route.request().postDataJSON(),{action:'upgrade_art',ids:[3],version:'b'.repeat(64),confirm:true});
+      return route.fulfill({json:{id:'art-1',action:'upgrade_art',running:false}});
+    }
     if (url.pathname==='/api/library/plan') {
       const {action,ids}=route.request().postDataJSON();
+      if(action==='upgrade_art'){
+        assert.deepEqual(ids,[3]);
+        return route.fulfill({json:{version:'b'.repeat(64),file_count:1,
+          items:[{record:{...data['/api/records'].items[0],id:3},paths:[file+'.poster.jpg'],
+            images:[{path:file+'.poster.jpg',before:{width:500,height:750},after:{width:1800,height:2700},size:1024}]}]}});
+      }
       assert.deepEqual(ids, action==='clear'?[1]:[1,2]);
       return route.fulfill({json:{version:'a'.repeat(64),file_count:action==='clear'?0:3,
         items:ids.map(id=>({record:{...data['/api/records'].items[0],id,target_path:file},
@@ -181,6 +251,7 @@ test('console aligns actions, checkboxes and form controls across breakpoints', 
   await page.locator('.running').nth(1).waitFor();
   await checkDashboardHeight(1918,944);
   await checkDashboardHeight(1366,720);
+  await checkDashboardHeight(1280,680);
   await page.setViewportSize({width:1280,height:480});
   await page.evaluate(()=>window.scrollTo(0,document.scrollingElement.scrollHeight));
   assert.ok(await page.evaluate(()=>scrollY>0 && document.querySelector('.overviewGrid').getBoundingClientRect().bottom<=innerHeight+1));
@@ -280,6 +351,11 @@ test('console aligns actions, checkboxes and form controls across breakpoints', 
   for (const width of widths) await check(width, [
     ['.repairRow input','.repairRow + .repairRow input','left']
   ]);
+  await page.getByRole('button',{name:'预览图片升级'}).click();
+  await page.getByText('1800 × 2700').waitFor();
+  for(const width of widths)await check(width,[]);
+  await page.getByRole('button',{name:'确认升级图片'}).click();
+  await page.locator('#libraryTitle').waitFor({state:'hidden'});
   await page.getByRole('button',{name:/一键修复全部/}).click();
   await page.waitForSelector('#libraryTitle');
   assert.match(await page.innerText('#libraryTitle'),/修复缺失文件\s*2 条记录/);
@@ -307,6 +383,13 @@ test('console aligns actions, checkboxes and form controls across breakpoints', 
   assert.equal(await draft.inputValue(),'D:/NewDownloads');
   await advanced.click();
   assert.equal(await page.getByLabel(/目标磁盘预留空间/).inputValue(),'9');
+  await page.getByRole('button',{name:'元数据与解析',exact:true}).click();
+  const quality=page.getByLabel(/元数据图片质量/);
+  assert.equal(await quality.inputValue(),'original');
+  assert.equal(await page.getByLabel(/补充徽标、季度海报和分集剧照/).inputValue(),'true');
+  await quality.selectOption('hd');
+  assert.equal(await quality.inputValue(),'hd');
+  for(const width of widths)await check(width,[]);
   await page.getByRole('button',{name:'qBittorrent', exact:true}).click();
   await page.waitForSelector('.mapRow');
   for (const width of widths) await check(width, [
@@ -368,5 +451,96 @@ test('console aligns actions, checkboxes and form controls across breakpoints', 
   await page.getByRole('link',{name:/修改存储设置/}).click();
   await page.getByText(/已获数据管理权限，可调整/).waitFor();
   assert.equal(await rules.count(),0);
+  assert.deepEqual(errors,[]);
+});
+
+test('login, long titles, record actions and modal focus work on narrow screens', {
+  skip: !playwright && 'Install Playwright to run the layout checks'
+}, async t => {
+  const {chromium}=require(playwright);
+  const browser=await chromium.launch({channel:process.env.MEDIAFLOW_TEST_BROWSER || 'chrome'});
+  t.after(()=>browser.close());
+  const page=await browser.newPage({viewport:{width:320,height:568}});
+  page.setDefaultTimeout(5000);
+  const errors=[];
+  page.on('pageerror',e=>errors.push(e.message));
+  const title='LongAnimeTitle'.repeat(9), file='D:\\Anime\\'+title+' S01E102.mkv';
+  const row={id:1,source_path:file,title,metadata_id:32,media_type:'tv',provider:'tmdb',
+    updated_at:'2027-01-01T12:00:00Z',file_size:4096};
+  const data={
+    '/api/dashboard':{stats:{review:123},progress:{},unread:321,emby:true},
+    '/api/seasons':{items:[]},
+    '/api/metadata/search':[{id:32,title,original:title,overview:title,provider:'tmdb',date:'2027'}],
+    '/api/editions':{items:[{...row,season:1,episode:102,versions:[{id:1,file,target:file,size:4096}]}]},
+    '/api/notifications':{items:[{id:1,kind:'等待人工确认',level:'warning',message:file,at:row.updated_at}]},
+    '/api/lan':{local:true,data_allowed:true},
+    '/api/data/status':{ids:['first','second'],roots:['D:/Anime','D:/'+title],revision:'test',counts:{},cache:{},migration:{counts:{}}}
+  };
+  await page.route('**/*',route=>{
+    const {pathname,searchParams}=new URL(route.request().url());
+    if(pathname==='/api/login')return route.fulfill({status:401,json:{error:'用户名或密码错误'}});
+    if(pathname==='/api/records'){
+      const state={history:{status:'COMPLETED',can_undo:true,target_path:file},
+        queue:{status:'FAILED',error_msg:file},review:{status:'MANUAL_REVIEW'}}[searchParams.get('view')];
+      return route.fulfill({json:{items:[{...row,...state}],total:1,hints:{1:{type:'tv',season:1,episode:102}}}});
+    }
+    if(Object.hasOwn(data,pathname))return route.fulfill({json:data[pathname]});
+    return serveAsset(route,pathname.slice(1)||'index.html');
+  });
+  async function fits(extra){
+    await page.locator(extra).first().waitFor();
+    for(const [width,height] of [[320,568],[414,896],[820,390],[1024,768],[1440,900]]){
+      await page.setViewportSize({width,height});
+      const issues=await page.evaluate(extra=>{
+        const selectors='html,body,main,nav,.panel,.tablewrap,.matches,.matches button,.episodeMap,.eventRow,'+extra;
+        return [...document.querySelectorAll(selectors)].filter(el=>{
+          const r=el.getBoundingClientRect();
+          return el.clientWidth&&(el.scrollWidth>el.clientWidth+1||r.left< -1||r.right>innerWidth+1||
+            (el.matches('.dialog')&&(r.top<0||r.bottom>innerHeight))||
+            (el.matches('.episodeCode,.eventRow strong')&&r.height>parseFloat(getComputedStyle(el).lineHeight)+1));
+        }).map(el=>el.className||el.tagName);
+      },extra);
+      assert.deepEqual(issues,[],extra+' at '+width);
+    }
+  }
+  await page.goto('http://localhost/login.html');
+  await page.fill('#password','sample');
+  await page.click('#show');
+  assert.equal(await page.getAttribute('#password','type'),'text');
+  await page.click('#submit');
+  await page.getByText('用户名或密码错误').waitFor();
+  await fits('#submit');
+  await page.goto('http://localhost/#queue');
+  await fits('td.fileCol');
+  await page.click('nav a[href="#history"]');
+  await fits('.historyUndo');
+  await page.getByRole('button',{name:'回滚',exact:true}).click();
+  await fits('.dialog');
+  await page.keyboard.press('Escape');
+  await page.click('nav a[href="#queue"]');
+  await page.click('.pageTabs a[href="#review"]');
+  await page.check('td.check input');
+  await page.click('.reviewTools .primary');
+  await page.getByRole('dialog',{name:/匹配元数据/}).waitFor();
+  assert.ok(await page.evaluate(()=>document.activeElement.matches('.dialog')&&document.querySelector('main').inert));
+  await page.keyboard.press('Tab');
+  assert.ok(await page.evaluate(()=>!!document.activeElement.closest('.dialog')));
+  await page.fill('.dialog .query','星旅');
+  await page.click('.dialog form button');
+  await fits('.matches button>span');
+  await page.click('.matches button');
+  await page.getByRole('button',{name:'逐集校对'}).click();
+  await fits('.mappingFields');
+  await page.keyboard.press('Escape');
+  await page.waitForSelector('.reviewTools .primary:focus');
+  await page.click('nav a[href="#seasons"]');
+  await page.click('a[href="#editions"]');
+  await fits('.episodeCode');
+  await page.click('nav a[href="#notifications"]');
+  await fits('.eventRow strong');
+  await page.goto('http://localhost/#data');
+  await page.selectOption('.vault .mapRow select','second');
+  assert.ok((await page.innerText('#selectedRoot')).includes('D:/'+title));
+  await fits('#selectedRoot');
   assert.deepEqual(errors,[]);
 });

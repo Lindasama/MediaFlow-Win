@@ -11,6 +11,9 @@ import (
 )
 
 func (s *Scheduler) PlanLibrary(ctx context.Context, req transfer.LibraryRequest) (transfer.LibraryPlan, error) {
+	if req.Action == transfer.UpgradeArt {
+		return s.engine.PlanArtwork(ctx, s.db, req, s.fetchImages)
+	}
 	if req.Action != transfer.Rebind {
 		return s.engine.PlanLibrary(ctx, s.db, req)
 	}

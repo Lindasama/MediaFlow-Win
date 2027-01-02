@@ -57,9 +57,10 @@
     <div class="seasonHeading"><h2>下载目录重绑</h2><button @click="toggle" :disabled="busy">{{data.paused?'恢复队列':'暂停队列'}}</button></div>
     <p class="sub">先把下载文件放到新目录，再暂停队列。按相对路径和大小核对，保留媒体库路径和缺失的已完成记录。重绑后在通知中心核对结果。</p>
     <div v-if="storage.ids?.length" class="mapRow">
-     <label>原目录<select v-model="rootID" @change="proposal=null"><option v-for="(id,i) in storage.ids" :value="id">{{id}} · {{storage.roots[i]}}</option></select></label>
+     <label>原目录<select v-model="rootID" aria-describedby="selectedRoot" @change="proposal=null"><option v-for="(id,i) in storage.ids" :value="id">{{id}} · {{storage.roots[i]}}</option></select></label>
      <label>新下载目录<input v-model.trim="newRoot" @input="proposal=null" placeholder="D:\Downloads"></label>
      <button :disabled="busy||!data.paused||!newRoot" @click="planData('relocate')">预演重绑</button>
+     <output id="selectedRoot" class="path muted">已选原目录　{{storage.roots[storage.ids.indexOf(rootID)]}}</output>
     </div>
     <p v-else>请先在系统设置中添加下载源目录。</p>
    </section>

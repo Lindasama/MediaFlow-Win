@@ -16,12 +16,20 @@
   <section class="panel mfTools trackingCalendar" :class="{noShows:!calendar.length&&!downloads}">
    <div class="mfLine"><h2>放送日历</h2><button v-if="data.qb_mode?.startsWith('webui')" :disabled="busy" @click="getDownloads">{{downloads?'刷新下载状态':'对照 qBittorrent'}}</button></div>
    <div class="mfCalendar" v-if="calendar.length">
-    <button v-for="s in calendar" :key="seasonKey(s)" @click="seasonQuery=s.title;seasonLimit=24;seasonFilter='all'"><strong>{{weekday(s.next_date)}} {{s.clock}} · E{{s.next}}</strong><span>{{s.title}}</span></button>
+    <button v-for="s in calendar" :key="seasonKey(s)" :title="s.title" @click="seasonQuery=s.title;seasonLimit=24;seasonFilter='all'">
+     <strong class="calendarWhen"><time :datetime="s.next_date">{{weekday(s.next_date)}}</time><span v-if="s.clock">{{s.clock}}</span></strong>
+     <span class="calendarEpisode" v-if="s.next!=null">E{{s.next}}</span>
+     <span class="calendarTitle">{{s.title}}</span>
+    </button>
    </div>
    <p v-else class="sub">暂时没有已排期的在追番剧。后台会自动更新连载目录中的放送信息。</p>
    <template v-if="downloads">
-    <div class="mfLine"><span>{{date(downloads.at)}} · {{downloads.items.length}} 个符合当前分类和映射的下载</span><a v-if="downloads.url" :href="downloads.url" rel="noreferrer" target="_blank">打开 WebUI ↗</a><input type="search" v-model="downloadQuery" aria-label="筛选下载" placeholder="筛选下载任务"></div>
-    <div class="mfList"><div class="mfLine" v-for="(d,j) in downloadRows" :key="j"><span class="path">{{d.name}}</span><span>{{(100*d.progress).toFixed(1)}}% · {{downloadState(d)}}</span></div></div>
+    <div class="mfLine downloadTools">
+     <div class="downloadSummary"><span title="符合当前分类和路径映射的下载任务">{{downloads.items.length}} 个匹配任务</span><small>{{date(downloads.at)}} 更新</small></div>
+     <a v-if="downloads.url" :href="downloads.url" rel="noreferrer" target="_blank">打开 WebUI ↗</a>
+     <input type="search" v-model="downloadQuery" aria-label="筛选下载" placeholder="筛选下载任务">
+    </div>
+    <div class="mfList downloadList"><div class="mfLine" v-for="(d,j) in downloadRows" :key="j"><span class="path">{{d.name}}</span><span>{{(100*d.progress).toFixed(1)}}% · {{downloadState(d)}}</span></div></div>
     <details v-if="downloads.absent.length"><summary>已入库，未在下载列表中找到的路径 · {{downloads.absent.length}}</summary><div class="mfList"><div class="path" v-for="p in downloads.absent">{{p}}</div></div></details>
    </template>
   </section>

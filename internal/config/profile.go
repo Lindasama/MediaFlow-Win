@@ -154,12 +154,12 @@ var parts = []profilePart{
 	{"mappings", []string{"source_paths", "root_ids", "library_targets", "qb_mappings", "qb_remote_root", "emby_path_prefix"}},
 	{"rules", []string{"organize_rules", "regex_replacements", "categories", "anime_downloads", "library_layout"}},
 	{"aliases", []string{"aliases"}},
-	{"preferences", []string{"resume_transfers", "reserve_gb", "allow_missing_art", "global_series", "title_provider", "art_provider", "plot_provider", "tray", "auto_archive", "auto_upgrade_bd", "auto_repair", "network_retries", "version_retention_days", "series_memory", "bangumi_aliases", "metadata_provider", "metadata_fallbacks"}},
+	{"preferences", []string{"resume_transfers", "reserve_gb", "allow_missing_art", "global_series", "title_provider", "art_provider", "art_quality", "extra_art", "plot_provider", "tray", "auto_archive", "auto_upgrade_bd", "auto_repair", "network_retries", "version_retention_days", "series_memory", "bangumi_aliases", "metadata_provider", "metadata_fallbacks"}},
 }
 
 func optionalField(k string) bool {
 	switch k {
-	case "lan_key", "auto_repair", "network_retries", "provider_proxies", "library_targets", "organize_rules", "resume_transfers", "reserve_gb", "allow_missing_art", "global_series", "title_provider", "art_provider", "plot_provider", "tray":
+	case "lan_key", "auto_repair", "network_retries", "provider_proxies", "library_targets", "organize_rules", "resume_transfers", "reserve_gb", "allow_missing_art", "global_series", "title_provider", "art_provider", "art_quality", "extra_art", "plot_provider", "tray":
 		return true
 	}
 	return false

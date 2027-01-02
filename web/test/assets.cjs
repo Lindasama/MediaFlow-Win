@@ -17,7 +17,9 @@ function asset(name){
 }
 function serveAsset(route,name){
  if(name==='index.html')return route.fulfill({contentType:'text/html; charset=utf-8',body:index});
- if(![...scripts,...styles,'themes/archive-night.png'].includes(name))return route.abort();
+ if(name==='login-background')return route.fulfill({path:path.join(root,'themes/studio-cel.png')});
+ if(name==='favicon.png')return route.fulfill({path:path.join(root,'../internal/deploy/mediaflow.png')});
+ if(![...scripts,...styles,'themes/archive-night.png','login.html','login.css','login.js'].includes(name))return route.abort();
  return route.fulfill({path:path.join(root,name)});
 }
 module.exports={asset,serveAsset,scripts};

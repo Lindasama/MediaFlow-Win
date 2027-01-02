@@ -31,6 +31,7 @@ type Preview struct {
 	Bytes      int64    `json:"bytes,omitempty"`
 	Subtitles  int      `json:"subtitles"`
 	Replaces   []string `json:"replaces,omitempty"`
+	Reused     []string `json:"reused_art,omitempty"`
 	Preserves  []string `json:"preserves,omitempty"`
 	Action     string   `json:"action"`
 	Message    string   `json:"message,omitempty"`
@@ -115,6 +116,9 @@ func (e *Engine) preview(ctx context.Context, db *database.Store, in input, size
 		return out, err
 	}
 	out.Bytes = b.total
+	for _, f := range b.reused {
+		out.Reused = append(out.Reused, f.Path)
+	}
 	for _, existing := range b.preserved {
 		out.Preserves = append(out.Preserves, existing.Path)
 	}
@@ -140,7 +144,7 @@ func (e *Engine) preview(ctx context.Context, db *database.Store, in input, size
 			out.Replaces = append(out.Replaces, item.prior.Path)
 		}
 	}
-	data, err := json.Marshal([]any{out, files, b.preserved, b.superseded})
+	data, err := json.Marshal([]any{out, files, b.preserved, b.superseded, b.reused})
 	if err != nil {
 		return out, err
 	}

@@ -196,7 +196,7 @@ func (c *Client) Prepare(ctx context.Context, source string, manual *Binding) (r
 			}
 			images = append(images, file{art.name, data})
 		}
-		return nil
+		return c.supplementalArt(ctx, m, func(name string, data []byte) { images = append(images, file{name, data}) })
 	})
 	if err != nil {
 		return nil, err

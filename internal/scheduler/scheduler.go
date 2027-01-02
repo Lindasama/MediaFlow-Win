@@ -23,6 +23,7 @@ import (
 type Scheduler struct {
 	calendar               *schedule.Planner
 	library                libraryJobs
+	fetchImages            transfer.FetchImages
 	prepareRepair          transfer.PrepareRepair
 	slots                  chan struct{}
 	cfg                    config.Config
@@ -72,6 +73,9 @@ func New(cfg config.Config, db *database.Store) (*Scheduler, error) {
 		return nil, err
 	}
 	s.scrape = scraper.ScrapeRecord
+	s.fetchImages = func(ctx context.Context, r database.Record, names []string) (map[string][]byte, error) {
+		return scraper.BoundArtwork(ctx, db, r, names)
+	}
 	s.prepareRepair = func(ctx context.Context, source string, b *tmdb.Binding) (*tmdb.Prepared, error) {
 		return scraper.PrepareBound(ctx, db, source, b)
 	}

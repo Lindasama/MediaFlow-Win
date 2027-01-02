@@ -43,6 +43,9 @@ func (c Config) TargetRoots() (map[string]string, error) {
 }
 
 func (c Config) validateAutomation(dir string) error {
+	if !ValidArtQuality(c.ArtQuality) {
+		return errors.New("无效的元数据图片质量")
+	}
 	if c.BackupKeep < 0 || c.BackupKeep > 10000 || c.BackupDays < 0 || c.BackupDays > 3650 || c.ReserveGB < 0 || c.ReserveGB > 1000000 {
 		return errors.New("定时备份保留 0–10000 份、0–3650 天，空间预留 0–1000000 GiB")
 	}

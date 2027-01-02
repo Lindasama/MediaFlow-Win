@@ -155,6 +155,13 @@ func (e *Engine) rebindInput(ctx context.Context, db *database.Store, line Libra
 		}
 		ch.After[i] = database.PublishedFile{Path: path, Size: item.info.Size(), Modified: item.modified}
 	}
+	for _, f := range b.reused {
+		if _, err = checkStamp(f, guard); err != nil {
+			return "", err
+		}
+		planned[strings.ToLower(f.Path)] = true
+		ch.After = append(ch.After, f)
+	}
 	for i := len(b.items) - 1; i >= 0; i-- {
 		item := b.items[i]
 		if i == 0 && item.prior.Path != "" {

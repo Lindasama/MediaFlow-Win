@@ -5,6 +5,18 @@
 .missingEpisodes{display:flex;align-items:center;flex-wrap:wrap;gap:4px 12px}
 .trackingCalendar.noShows{padding-block:12px;gap:4px}
 .trackingCalendar.noShows p{margin:0}
+.mfCalendar{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,17rem),1fr));gap:10px;min-width:0}
+.mfCalendar button{display:grid;grid-template-columns:minmax(0,1fr) auto;align-content:start;align-items:center;gap:5px 10px;min-width:0;height:auto;padding:10px 12px;text-align:left;white-space:normal}
+.calendarWhen{display:flex;flex-wrap:wrap;gap:2px 10px;min-width:0;color:var(--violet);font-size:13px;font-weight:600;font-variant-numeric:tabular-nums}
+.calendarWhen>*{min-width:0;word-break:keep-all}
+.calendarEpisode{justify-self:end;padding:1px 8px;background:#c5b7f11c;color:var(--violet);font-size:12px;font-weight:600;border-radius:6px;font-variant-numeric:tabular-nums}
+.calendarTitle{grid-column:1/-1;min-width:0;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;overflow-wrap:anywhere;font-size:14px;line-height:1.5}
+.downloadTools{font-size:13px}
+.downloadTools a{white-space:nowrap}
+.downloadSummary{display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 10px}
+.downloadSummary small{font-size:12px;color:var(--muted)}
+.downloadList .path{min-width:0;word-break:normal;overflow-wrap:anywhere}
+.downloadList .mfLine>span+span{color:var(--muted);font-variant-numeric:tabular-nums}
 .wallModes{display:flex;padding:2px;gap:2px;background:var(--field);border:1px solid var(--line);border-radius:9px}
 .wallModes button{border:none;background:none;font-size:12px;height:27px;color:#a4b5c6;padding:0 10px;gap:6px}
 .wallModes .ico{width:15px;height:15px}
@@ -47,14 +59,21 @@ body:has(.seasonDialog[open]){overflow:hidden}
 @media(max-width:780px){
  .posterWall{grid-template-columns:repeat(auto-fill,minmax(142px,1fr));gap:20px 13px}
 }
+@media(max-width:600px){
+ .trackingCalendar{gap:12px}
+ .trackingCalendar .mfLine>h2,.trackingCalendar .downloadSummary{flex:1 1 0;min-width:0}
+ .downloadTools input[type=search]{width:100%;flex-basis:100%}
+ .downloadList .mfLine{display:grid;grid-template-columns:minmax(0,1fr);gap:4px}
+ .downloadList .mfLine>span+span{font-size:12px}
+}
 @media(max-width:500px){
  .trackingTools .seasonHeading>div>p,.trackingCalendar.noShows p{display:none}
  .trackingTools .seasonHeading{gap:7px}
  .trackingTools .seasonHeading a{font-size:11px}
  .trackingTools .seasonControls{display:grid;grid-template-columns:auto minmax(0,1fr);gap:10px;margin-top:11px}
  .trackingTools .seasonControls input[type=search]{width:100%;min-width:0}
- .trackingTools .seasonTabs{grid-column:1/-1;flex-wrap:wrap;min-width:0;gap:4px}
- .trackingTools .seasonTabs button{flex:1 0 auto;height:29px;gap:3px;padding:0 5px;font-size:11px}
+ .trackingTools .seasonTabs{grid-column:1/-1;display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:4px}
+ .trackingTools .seasonTabs button{flex-direction:column;min-height:44px;height:auto;line-height:1.4;gap:2px;padding:4px 0;font-size:11px}
  .trackingTools .seasonTabs b{font-size:11px}
  .trackingTools .wallModes button{padding:0 8px}
  .trackingTools .wallModes .ico{display:none}
@@ -68,5 +87,12 @@ body:has(.seasonDialog[open]){overflow:hidden}
  .wallTitle{font-size:13px}
  .wallCaption{font-size:11px}
  .wallNumbers{font-size:11px}
+}
+.artReview{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:12px;margin-top:14px;padding-top:14px;border-top:1px solid var(--line);font-size:13px}
+.artReview .path,.artChanges .path{margin:7px 0 3px;overflow-wrap:anywhere}
+.artChanges{font-size:13px;font-variant-numeric:tabular-nums}
+@media(max-width:600px){
+ .artReview{grid-template-columns:minmax(0,1fr)}
+ .artReview button{justify-self:start}
 }
 @media(prefers-reduced-motion:reduce){.wallArt,.wallArt img{transition:none}}

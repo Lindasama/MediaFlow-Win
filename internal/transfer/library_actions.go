@@ -18,10 +18,11 @@ import (
 )
 
 const (
-	Repair    = "repair"
-	Clear     = "clear"
-	UndoBatch = "undo"
-	Rebind    = "rebind"
+	UpgradeArt = "upgrade_art"
+	Repair     = "repair"
+	Clear      = "clear"
+	UndoBatch  = "undo"
+	Rebind     = "rebind"
 )
 
 type LibraryRequest struct {
@@ -45,7 +46,10 @@ func (req LibraryRequest) Validate() error {
 		}
 		req.Action = UndoBatch
 	}
-	if req.Action != Repair && req.Action != Clear && req.Action != UndoBatch {
+	if req.Action == UpgradeArt && len(req.IDs) != 1 {
+		return errors.New("每次预览一条记录的图片")
+	}
+	if req.Action != UpgradeArt && req.Action != Repair && req.Action != Clear && req.Action != UndoBatch {
 		return errors.New("未知媒体库操作")
 	}
 	if req.Action == UndoBatch {
@@ -68,6 +72,7 @@ func (req LibraryRequest) Validate() error {
 }
 
 type LibraryItem struct {
+	Images       []ImageUpgrade  `json:"images,omitempty"`
 	NextTarget   string          `json:"next_target,omitempty"`
 	Record       database.Record `json:"record"`
 	Paths        []string        `json:"paths"`
@@ -196,6 +201,9 @@ func (e *Engine) actionRecords(ctx context.Context, db *database.Store, req Libr
 
 func (e *Engine) PlanLibrary(ctx context.Context, db *database.Store, req LibraryRequest) (LibraryPlan, error) {
 	var plan LibraryPlan
+	if req.Action == UpgradeArt {
+		return plan, errors.New("请使用图片升级预览")
+	}
 	pubs, err := e.actionRecords(ctx, db, req)
 	if err != nil {
 		return plan, err

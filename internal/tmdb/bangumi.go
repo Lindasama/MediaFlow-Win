@@ -10,6 +10,10 @@ import (
 )
 
 type subject struct {
+	Rating struct {
+		Score float64
+		Total int
+	}
 	TotalEpisodes                 int `json:"total_episodes"`
 	ID, Type, Eps                 int
 	Name, Platform, Date, Summary string
@@ -79,7 +83,7 @@ func (c *Client) bgmItems(ctx context.Context, kind, query string, id int) ([]an
 		if s.Platform != "" && movie != (kind == "movie") {
 			continue
 		}
-		m := Metadata{Provider: "bangumi", ID: s.ID, Title: title, OriginalTitle: s.Name, MediaType: kind, Overview: s.Summary, PosterURL: artURL("bangumi", first(s.Images.Large, s.Images.Common, s.Images.Medium))}
+		m := Metadata{Rating: s.Rating.Score, Votes: s.Rating.Total, Provider: "bangumi", ID: s.ID, Title: title, OriginalTitle: s.Name, MediaType: kind, Overview: s.Summary, PosterURL: artURL("bangumi", first(s.Images.Large, s.Images.Common, s.Images.Medium))}
 		m.Broadcast = s.broadcast()
 		if d, err := time.Parse(time.DateOnly, s.Date); err == nil {
 			m.Premiere = s.Date

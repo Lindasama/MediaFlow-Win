@@ -28,6 +28,12 @@ function consoleState(fetchOverride, environment={}) {
   return state;
 }
 
+test('unset and malformed dates have a consistent placeholder in the console', () => {
+  const state=consoleState();
+  for(const value of [null,undefined,'','invalid','0001-01-01T00:00:00Z'])assert.equal(state.date(value),'—');
+  assert.match(state.date('2027-01-02T12:03:00'),/12:03/);
+});
+
 test('only local settings send data access rules and clearing sends an empty list', async () => {
   const sent=[];
   const s=consoleState(async(url,opts)=>{

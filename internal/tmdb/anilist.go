@@ -11,7 +11,7 @@ import (
 
 const aniQuery = `query RinSort($search:String,$id:Int){
  Page(page:1,perPage:25){ media(type:ANIME,search:$search,id:$id){
- id format title{native romaji english} synonyms startDate{year month day}
+ id format averageScore countryOfOrigin studios(isMain:true){nodes{name}} title{native romaji english} synonyms startDate{year month day}
  episodes status nextAiringEpisode{episode airingAt} endDate{year month day} genres description(asHtml:false) coverImage{extraLarge large medium} bannerImage
  } }
 }`
@@ -30,6 +30,9 @@ func (c *Client) aniItems(ctx context.Context, kind, query string, id int) ([]an
 		Data struct {
 			Page struct {
 				Media []struct {
+					AverageScore      int
+					CountryOfOrigin   string
+					Studios           struct{ Nodes []struct{ Name string } }
 					ID, Episodes      int
 					NextAiringEpisode struct {
 						Episode  int
@@ -56,7 +59,10 @@ func (c *Client) aniItems(ctx context.Context, kind, query string, id int) ([]an
 		}
 		d := s.StartDate
 		desc := html.UnescapeString(htmlTag.ReplaceAllString(strings.ReplaceAll(s.Description, "<br>", "\n"), ""))
-		m := Metadata{Provider: "anilist", MediaType: kind, ID: s.ID, Title: title, OriginalTitle: s.Title.Native, Overview: desc, Genres: s.Genres, Year: d.Year, PosterURL: artURL("anilist", first(s.CoverImage.ExtraLarge, s.CoverImage.Large, s.CoverImage.Medium)), FanartURL: artURL("anilist", s.BannerImage)}
+		m := Metadata{Rating: float64(s.AverageScore) / 10, Countries: appendUnique(nil, s.CountryOfOrigin), Provider: "anilist", MediaType: kind, ID: s.ID, Title: title, OriginalTitle: s.Title.Native, Overview: desc, Genres: s.Genres, Year: d.Year, PosterURL: artURL("anilist", first(s.CoverImage.ExtraLarge, s.CoverImage.Large, s.CoverImage.Medium)), FanartURL: artURL("anilist", s.BannerImage)}
+		for _, studio := range s.Studios.Nodes {
+			m.Studios = appendUnique(m.Studios, studio.Name)
+		}
 		date := fmt.Sprintf("%04d-%02d-%02d", d.Year, d.Month, d.Day)
 		end := s.EndDate
 		m.Broadcast = Broadcast{Count: s.Episodes, Airing: s.Status == "RELEASING" || s.Status == "NOT_YET_RELEASED", Ended: s.Status == "FINISHED"}

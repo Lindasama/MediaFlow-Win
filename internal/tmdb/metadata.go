@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"mediaflow/internal/matcher"
-	"net/url"
 	"strconv"
 	"strings"
 	"time"
@@ -27,6 +26,9 @@ type Credits struct {
 }
 
 type Episode struct {
+	Still       string   `json:"still_path"`
+	Rating      float64  `json:"vote_average"`
+	Votes       int      `json:"vote_count"`
 	EpisodeType string   `json:"episode_type"`
 	Finale      string   `json:"finale_type"`
 	ID          int      `json:"id"`
@@ -40,20 +42,33 @@ type Episode struct {
 }
 
 type Metadata struct {
-	posterFrom, fanartFrom                   string
-	Provider                                 string
-	MediaType                                string
-	ID, Year                                 int
-	Title, OriginalTitle, Overview, Premiere string
-	PosterURL, FanartURL                     string
-	Genres                                   []string
-	Animation                                bool
-	Broadcast                                Broadcast
-	Credits                                  Credits
-	Episode                                  *Episode
+	Rating                                     float64
+	Votes                                      int
+	Studios, Countries                         []string
+	LogoURL, SeasonURL, StillURL, seasonPoster string
+	posterFrom, fanartFrom                     string
+	Provider                                   string
+	MediaType                                  string
+	ID, Year                                   int
+	Title, OriginalTitle, Overview, Premiere   string
+	PosterURL, FanartURL                       string
+	Genres                                     []string
+	Animation                                  bool
+	Broadcast                                  Broadcast
+	Credits                                    Credits
+	Episode                                    *Episode
 }
 
 type details struct {
+	Images    artworkSet
+	Rating    float64                 `json:"vote_average"`
+	Votes     int                     `json:"vote_count"`
+	Companies []struct{ Name string } `json:"production_companies"`
+	Countries []struct {
+		Name string
+		Code string `json:"iso_3166_1"`
+	} `json:"production_countries"`
+	Origin  []string `json:"origin_country"`
 	Status  string
 	Seasons []struct {
 		Number  int    `json:"season_number"`
@@ -172,7 +187,7 @@ func (p tmdbCatalog) Resolve(ctx context.Context, f parser.Filename, id int) (pa
 	}
 	var d details
 	path := fmt.Sprintf("/%s/%d", f.MediaType, id)
-	err = c.request(ctx, path, url.Values{"append_to_response": {"credits"}}, &d)
+	err = c.request(ctx, path, detailQuery(), &d)
 	if automatic && f.TMDBHint != 0 {
 		title, original, _ := d.fields(f.MediaType)
 		name := matcher.Normalize(f.Title)
@@ -196,6 +211,18 @@ func (p tmdbCatalog) Resolve(ctx context.Context, f parser.Filename, id int) (pa
 		return f, meta, fmt.Errorf("%w: release year mismatch", ErrManualReview)
 	}
 	meta = Metadata{Provider: "tmdb", MediaType: f.MediaType, ID: id, Title: title, OriginalTitle: original, Year: premiere.Year(), Premiere: date, Overview: d.Overview, Credits: d.Credits}
+	meta.Rating, meta.Votes = d.Rating, d.Votes
+	for _, studio := range d.Companies {
+		meta.Studios = appendUnique(meta.Studios, studio.Name)
+	}
+	for _, country := range d.Countries {
+		meta.Countries = appendUnique(meta.Countries, first(country.Name, country.Code))
+	}
+	if len(meta.Countries) == 0 {
+		for _, country := range d.Origin {
+			meta.Countries = appendUnique(meta.Countries, country)
+		}
+	}
 	for _, g := range d.Genres {
 		if g.ID == 16 {
 			meta.Animation = true
@@ -210,6 +237,7 @@ func (p tmdbCatalog) Resolve(ctx context.Context, f parser.Filename, id int) (pa
 			return f, meta, err
 		}
 		meta.Broadcast = season.Broadcast
+		meta.seasonPoster = season.Poster
 		for i := range season.Episodes {
 			ep := &season.Episodes[i]
 			if ep.Number == f.Episode && ep.Season == f.Season && ep.ID > 0 && strings.TrimSpace(ep.Name) != "" {
@@ -221,14 +249,12 @@ func (p tmdbCatalog) Resolve(ctx context.Context, f parser.Filename, id int) (pa
 			return f, meta, fmt.Errorf("%w: S%02dE%02d not found", ErrManualReview, f.Season, f.Episode)
 		}
 	}
-	if !c.allowMissingArt && (!imagePath.MatchString(d.Poster) || !imagePath.MatchString(d.Backdrop)) {
+	c.selectArtwork(d, &meta)
+	// An upgrade may request just one image. Do not require an unrelated
+	// backdrop or poster to still exist at the provider.
+	trace, _ := ctx.Value(recognitionKey{}).(*recognition)
+	if !c.allowMissingArt && (trace == nil || !trace.artOnly) && (meta.PosterURL == "" || meta.FanartURL == "") {
 		return f, meta, errors.New("TMDB details lack a valid poster or backdrop")
-	}
-	if imagePath.MatchString(d.Poster) {
-		meta.PosterURL = c.images + "/w500" + d.Poster
-	}
-	if imagePath.MatchString(d.Backdrop) {
-		meta.FanartURL = c.images + "/w1280" + d.Backdrop
 	}
 	return f, meta, nil
 }

@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"path/filepath"
 	"slices"
 	"strconv"
@@ -103,7 +104,11 @@ func releaseExternal(ctx context.Context, tx *sql.Tx, id int64, target string, p
 		lib, nfo = filepath.Dir(lib), "tvshow.nfo"
 	}
 	name := filepath.Base(prior.Path)
-	if !strings.EqualFold(filepath.Dir(prior.Path), lib) || (name != nfo && name != "poster.jpg" && name != "fanart.jpg") {
+	season := fmt.Sprintf("season%02d-poster.jpg", r.Season)
+	if r.Season == 0 {
+		season = "season-specials-poster.jpg"
+	}
+	if !strings.EqualFold(filepath.Dir(prior.Path), lib) || (name != nfo && name != "poster.jpg" && name != "fanart.jpg" && name != "logo.png" && !(r.MediaType == "tv" && name == season)) {
 		return ErrOwnership
 	}
 	key := fileKey(prior.Path)

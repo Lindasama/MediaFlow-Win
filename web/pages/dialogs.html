@@ -1,8 +1,8 @@
 <div v-if="binding||undo||preview||job||edit||restoreChoice" class="overlay" @click.self="closeDialog">
- <section class="panel dialog" :class="{scanDialog:!restoreChoice&&(preview||binding&&customMap)}" role="dialog" aria-modal="true">
+ <section ref="overlayPanel" tabindex="-1" class="panel dialog" :class="{scanDialog:!restoreChoice&&(preview||binding&&customMap)}" role="dialog" aria-modal="true" aria-labelledby="dialogTitle">
   <button v-if="!job" class="x" @click="closeDialog" aria-label="关闭"><ico name="x"></ico></button>
   <template v-if="job">
-   <h2>{{({scan:'正在核对下载清单',inspect:'正在预演入库',submit:'正在重新校验所选文件',commit:'正在提交任务'})[job.stage]}}</h2>
+   <h2 id="dialogTitle">{{({scan:'正在核对下载清单',inspect:'正在预演入库',submit:'正在重新校验所选文件',commit:'正在提交任务'})[job.stage]}}</h2>
    <div class="scanWait" aria-live="polite">
     <progress v-if="job.total" :max="job.total" :value="job.current"></progress><progress v-else></progress>
     <template v-if="job.stage==='inspect'||job.stage==='submit'">
@@ -24,7 +24,7 @@
    <button v-if="job.stage!=='commit'" :disabled="canceling||!job.id" @click="cancelScan">{{canceling?'正在取消…':'取消操作'}}</button>
   </template>
   <template v-else-if="restoreChoice">
-   <h2>{{restoreChoice.rules===restoreChoice.items.length?'单次放行':'取消排除'}} <span class="count">{{restoreChoice.items.length}} 个文件</span></h2>
+   <h2 id="dialogTitle">{{restoreChoice.rules===restoreChoice.items.length?'单次放行':'取消排除'}} <span class="count">{{restoreChoice.items.length}} 个文件</span></h2>
    <div class="restoreFiles">
     <div v-for="i in restoreChoice.items" :key="i.restore_id"><strong>{{base(i.path)}}</strong> · {{bytes(i.size)}}<div class="path muted">{{i.path}}</div><span class="warn">{{i.reason}}</span></div>
    </div>
@@ -40,7 +40,7 @@
    </div>
   </template>
   <template v-else-if="preview">
-   <h2>入库预览 <span class="count">{{preview.count}} 个候选</span></h2>
+   <h2 id="dialogTitle">入库预览 <span class="count">{{preview.count}} 个候选</span></h2>
    <p v-if="preview.restore?.length" class="warn">仅展示本次放行的文件。提交后只解除勾选项的排除，关闭预演不改变排除记录。</p>
    <p v-else>勾选后可联网预演，查看来源、目标和替换清单。直接入队会按正常流程刮削。未勾选项仍受自动扫描设置影响。</p>
    <details v-if="preview.qb" class="qbReport"><summary>qBittorrent 已完成 {{preview.qb.total}} 个种子 · 部分可用 {{preview.qb.partial}} 个 · 失败 {{preview.qb.failed}} 个</summary>
@@ -78,6 +78,7 @@
        <div v-if="i.detail.message" class="path errorText">{{i.detail.message}}</div>
        <div class="path muted" v-if="i.detail.check">预计写入 {{bytes(i.detail.bytes)}} · 外挂字幕 {{i.detail.subtitles}} 个</div>
        <details v-if="i.detail.replaces?.length"><summary class="warn">将更新 {{i.detail.replaces.length}} 个已有文件</summary><div class="path" v-for="path in i.detail.replaces">{{path}}</div></details>
+       <details v-if="i.detail.reused_art?.length"><summary class="accepted">沿用 {{i.detail.reused_art.length}} 张已有图片</summary><div class="path" v-for="path in i.detail.reused_art">{{path}}</div></details>
        <details v-if="i.detail.preserves?.length"><summary class="accepted">保留 {{i.detail.preserves.length}} 个外部元数据文件（不覆盖）</summary><div class="path" v-for="path in i.detail.preserves">{{path}}</div></details>
        <div class="errorText" v-if="scanSummary.collisions.has(i.ref)">与勾选项中的其他版本冲突，请只保留一份。</div>
       </template>
@@ -104,7 +105,7 @@
    <div v-if="!data.destination" class="sub">请先设置整理目标以启用详细预演。</div>
   </template>
   <template v-else-if="edit">
-   <h2>编辑系列记忆</h2>
+   <h2 id="dialogTitle">编辑系列记忆</h2>
    <p class="path">{{edit.before.name}} · 来源季 {{edit.before.source_season}} {{edit.before.special}}<br>{{edit.before.directory}}</p>
    <div class="seriesEditor">
     <label>数据源<select :value="edit.provider" @change="changeSeriesProvider($event.target.value)"><option v-for="(name,key) in providers" :value="key">{{name}}</option></select></label>
@@ -120,12 +121,12 @@
    <div class="flex justify-end gap-3"><button @click="closeDialog">取消</button><button class="primary" :disabled="busy" @click="saveSeries">保存系列</button></div>
   </template>
   <template v-else-if="undo">
-   <h2>确认回滚此记录？</h2>
+   <h2 id="dialogTitle">确认回滚此记录？</h2>
    <p class="path">{{undo.target_path}}</p><p>将删除目标目录中本次生成的视频和独占配套文件，并移除记录。下载源文件和其他记录共用的文件会保留。</p>
    <div class="flex justify-end gap-3"><button @click="closeDialog">取消</button><button class="destructive" @click="confirmUndo" :disabled="busy">确认回滚</button></div>
   </template>
   <template v-else>
-   <h2>匹配元数据 <span class="count">{{chosen.length}} 个文件</span></h2>
+   <h2 id="dialogTitle">匹配元数据 <span class="count">{{chosen.length}} 个文件</span></h2>
    <form @submit.prevent="search" class="gap-2">
     <select v-model="provider" aria-label="刮削来源" @change="resetMatch();drafts.forEach(row=>row.mid='')" :disabled="busy"><option v-for="(name,key) in providers" :value="key">{{name}}</option></select>
     <select v-model="kind" aria-label="类型" @change="resetMatch"><option value="movie" :disabled="chosen.length>1">电影</option><option value="tv">剧集</option></select>

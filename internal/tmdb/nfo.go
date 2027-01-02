@@ -1,6 +1,18 @@
 package tmdb
 
-import "encoding/xml"
+import (
+	"encoding/xml"
+	"slices"
+	"strings"
+)
+
+func appendUnique(list []string, value string) []string {
+	value = strings.TrimSpace(value)
+	if value != "" && !slices.Contains(list, value) {
+		list = append(list, value)
+	}
+	return list
+}
 
 type uniqueID struct {
 	Type    string `xml:"type,attr"`
@@ -15,6 +27,10 @@ type actor struct {
 }
 
 type nfo struct {
+	Rating    float64  `xml:"rating,omitempty"`
+	Votes     int      `xml:"votes,omitempty"`
+	Studios   []string `xml:"studio"`
+	Countries []string `xml:"country"`
 	XMLName   xml.Name
 	Title     string    `xml:"title"`
 	Original  string    `xml:"originaltitle,omitempty"`
@@ -39,11 +55,20 @@ func (c *Client) encodeNFO(meta Metadata, ep *Episode) ([]byte, error) {
 	if meta.MediaType == "tv" {
 		doc.XMLName.Local = "tvshow"
 	}
+	doc.Studios, doc.Countries = meta.Studios, meta.Countries
+	rating, votes := meta.Rating, meta.Votes
 	credits := meta.Credits
 	if ep != nil {
 		doc = nfo{XMLName: xml.Name{Local: "episodedetails"}, Title: ep.Name, Show: meta.Title,
 			Season: &ep.Season, Episode: ep.Number, Aired: ep.AirDate, Plot: ep.Overview, TMDBID: ep.ID}
+		rating, votes = ep.Rating, ep.Votes
 		credits = episodeCredits(meta.Credits, ep)
+	}
+	if rating > 0 && rating <= 10 {
+		doc.Rating = rating
+	}
+	if votes > 0 {
+		doc.Votes = votes
 	}
 	provider := meta.Provider
 	if provider == "" {

@@ -19,7 +19,7 @@ type PrepareRepair func(context.Context, string, *tmdb.Binding) (*tmdb.Prepared,
 
 func needsScrape(path string) bool {
 	switch strings.ToLower(filepath.Ext(path)) {
-	case ".nfo", ".jpg":
+	case ".nfo", ".jpg", ".png":
 		return true
 	}
 	return false
@@ -63,6 +63,9 @@ func (e *Engine) RepairItem(ctx context.Context, db *database.Store, line Librar
 		}
 		for _, name := range p.Files() {
 			path := filepath.Join(lib, name)
+			if name == "episode-thumb.jpg" && r.MediaType == "tv" {
+				path = strings.TrimSuffix(r.Target, filepath.Ext(r.Target)) + "-thumb.jpg"
+			}
 			if r.MediaType == "tv" && strings.HasSuffix(name, ".nfo") && name != "tvshow.nfo" {
 				original, err := parser.StagedName(r.Title, fmt.Sprintf(" - S%02dE%02d.nfo", r.Season, r.Episode))
 				if err != nil {
